@@ -1,0 +1,35 @@
+{
+  "name": "speedrender",
+  "productName": "SpeedRender",
+  "version": "1.0.0",
+  "description": "Video editor gratis berbasis webcodecs",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win"
+  },
+  "author": "Vaimozz",
+  "license": "MIT",
+  "build": {
+    "appId": "com.vaimozz.speedrender",
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    },
+    "files": [
+      "index.html",
+      "main.js",
+      "css/**/*",
+      "js/**/*",
+      "assets/**/*"
+    ]
+  },
+  "devDependencies": {
+    "electron": "^43.1.0",
+    "electron-builder": "^26.15.3"
+  }
+}

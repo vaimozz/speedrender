@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="SpeedRender - Editor video gratis berbasis browser. Tanpa langganan, tanpa install. Didukung WebCodecs API." />
+  <title>SpeedRender — Editor Video Gratis</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- HEADER -->
+  <header id="app-header">
+    <div class="header-left">
+      <div class="app-logo">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+          <rect width="32" height="32" rx="8" fill="url(#logoGrad)"/>
+          <path d="M8 10 L20 16 L8 22Z" fill="white"/>
+          <path d="M20 10 L24 10 L24 22 L20 22Z" fill="white" opacity="0.7"/>
+          <defs>
+            <linearGradient id="logoGrad" x1="0" y1="0" x2="32" y2="32">
+              <stop offset="0%" stop-color="#7C3AED"/>
+              <stop offset="100%" stop-color="#2563EB"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <span class="logo-text">SpeedRender</span>
+        <span class="logo-badge">BETA</span>
+      </div>
+      <div class="project-name-wrap">
+        <input id="project-name" type="text" value="Proyek Baru" placeholder="Nama Proyek" />
+      </div>
+    </div>
+    <div class="header-center">
+      <div id="webcodes-status" class="status-badge"></div>
+    </div>
+    <div class="header-right">
+      <button id="btn-settings" class="btn-icon" title="Pengaturan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <button id="btn-preview-play" class="btn-secondary">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        Preview
+      </button>
+      <button id="btn-open-render" class="btn-primary">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Render & Export
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main id="workspace">
+    <!-- LEFT PANEL -->
+    <aside id="panel-left">
+      <div class="panel-tabs">
+        <button class="tab-btn active" data-tab="media">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+          Media
+        </button>
+        <button class="tab-btn" data-tab="audio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          Audio
+        </button>
+        <button class="tab-btn" data-tab="teks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+          Teks
+        </button>
+        <button class="tab-btn" data-tab="overlay">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+          Overlay
+        </button>
+        <button class="tab-btn" data-tab="subtitle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Subtitle
+        </button>
+        <button class="tab-btn" data-tab="efek">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          Efek
+        </button>
+      </div>
+
+      <!-- TAB: MEDIA -->
+      <div class="tab-content active" id="tab-media">
+        <div class="panel-section">
+          <h3>📁 Import Media</h3>
+          <div id="drop-zone-media" class="drop-zone">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <p>Seret & Lepas atau <label for="input-media" class="link">Pilih File</label></p>
+            <span>Video, Gambar (MP4, MOV, AVI, PNG, JPG, GIF, WebM)</span>
+            <input id="input-media" type="file" multiple accept="video/*,image/*" hidden />
+          </div>
+        </div>
+        <div class="panel-section">
+          <h3>🎬 Klip Media</h3>
+          <div id="media-list" class="asset-list">
+            <p class="empty-hint">Belum ada media. Import file di atas.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB: AUDIO -->
+      <div class="tab-content" id="tab-audio">
+        <div class="panel-section">
+          <h3>🎵 Import Audio</h3>
+          <div id="drop-zone-audio" class="drop-zone">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            <p>Seret & Lepas atau <label for="input-audio" class="link">Pilih Audio</label></p>
+            <span>MP3, WAV, AAC, OGG, FLAC</span>
+            <input id="input-audio" type="file" multiple accept="audio/*" hidden />
+          </div>
+        </div>
+        <div class="panel-section">
+          <div class="section-header">
+            <h3>🎧 Daftar Audio</h3>
+            <button id="btn-shuffle-audio" class="btn-small" title="Acak Urutan Audio">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/></svg>
+              Acak
+            </button>
+          </div>
+          <div id="audio-list" class="asset-list">
+            <p class="empty-hint">Belum ada audio. Import file di atas.</p>
+          </div>
+        </div>
+        <div class="panel-section">
+          <h3>🎛️ Pengaturan Audio</h3>
+          <div class="control-group">
+            <label>Volume Master</label>
+            <div class="slider-wrap">
+              <input id="master-volume" type="range" min="0" max="200" value="100" />
+              <span id="master-volume-val">100%</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Fade In (detik)</label>
+            <div class="slider-wrap">
+              <input id="audio-fade-in" type="range" min="0" max="5" step="0.1" value="0" />
+              <span id="audio-fade-in-val">0s</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Fade Out (detik)</label>
+            <div class="slider-wrap">
+              <input id="audio-fade-out" type="range" min="0" max="5" step="0.1" value="0" />
+              <span id="audio-fade-out-val">0s</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label class="toggle-label">
+              <input id="audio-loop" type="checkbox" />
+              <span class="toggle"></span>
+              Putar Ulang (Loop)
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB: EFEK -->
+      <div class="tab-content" id="tab-efek">
+
+        <!-- SPECTRUM VISUALIZER -->
+        <div class="panel-section">
+          <div class="efek-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <h3>🌊 Spectrum Visualizer</h3>
+          </div>
+          <div class="control-group">
+            <label class="toggle-label">
+              <input id="toggle-spectrum" type="checkbox" />
+              <span class="toggle"></span>
+              Aktifkan Spectrum Audio
+            </label>
+          </div>
+          <div id="spectrum-opts" style="display:none">
+            <div class="spectrum-preview-row">
+              <div class="spectrum-style-card active" data-style="bars">
+                <div class="spc-icon bars-icon">
+                  <span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <span>Bars</span>
+              </div>
+              <div class="spectrum-style-card" data-style="wave">
+                <div class="spc-icon wave-icon">
+                  <svg viewBox="0 0 40 20"><path d="M0 10 Q5 2 10 10 Q15 18 20 10 Q25 2 30 10 Q35 18 40 10" stroke="currentColor" fill="none" stroke-width="2"/></svg>
+                </div>
+                <span>Wave</span>
+              </div>
+              <div class="spectrum-style-card" data-style="circle">
+                <div class="spc-icon circle-icon">
+                  <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="8" stroke="currentColor" fill="none" stroke-width="1.5"/><line x1="20" y1="4" x2="20" y2="12" stroke="currentColor" stroke-width="1.5"/><line x1="20" y1="28" x2="20" y2="36" stroke="currentColor" stroke-width="1.5"/><line x1="4" y1="20" x2="12" y2="20" stroke="currentColor" stroke-width="1.5"/><line x1="28" y1="20" x2="36" y2="20" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="8" x2="13.7" y2="13.7" stroke="currentColor" stroke-width="1.5"/><line x1="26.3" y1="26.3" x2="32" y2="32" stroke="currentColor" stroke-width="1.5"/><line x1="32" y1="8" x2="26.3" y2="13.7" stroke="currentColor" stroke-width="1.5"/><line x1="13.7" y1="26.3" x2="8" y2="32" stroke="currentColor" stroke-width="1.5"/></svg>
+                </div>
+                <span>Circle</span>
+              </div>
+              <div class="spectrum-style-card" data-style="mirror">
+                <div class="spc-icon bars-icon mirror">
+                  <span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <span>Mirror</span>
+              </div>
+            </div>
+            <!-- Hidden select for JS compatibility -->
+            <select id="spectrum-style" style="display:none">
+              <option value="bars">Bars</option>
+              <option value="wave">Wave</option>
+              <option value="circle">Circle</option>
+              <option value="mirror">Mirror</option>
+            </select>
+            <div class="control-group" style="margin-top:10px">
+              <label>Warna Utama</label>
+              <input id="spectrum-color" type="color" value="#7C3AED" />
+            </div>
+            <div class="control-group">
+              <label>Posisi di Video</label>
+              <div class="btn-group">
+                <button class="btn-align active" data-specpos="bottom">Bawah</button>
+                <button class="btn-align" data-specpos="top">Atas</button>
+                <button class="btn-align" data-specpos="center">Tengah</button>
+                <button class="btn-align" data-specpos="full">Full</button>
+              </div>
+              <select id="spectrum-position" style="display:none">
+                <option value="bottom">Bawah</option>
+                <option value="top">Atas</option>
+                <option value="center">Tengah</option>
+                <option value="full">Layar Penuh</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label>Tinggi Maksimal</label>
+              <div class="slider-wrap">
+                <input id="spectrum-height" type="range" min="10" max="100" value="35" />
+                <span id="spectrum-height-val">35%</span>
+              </div>
+            </div>
+            <div class="control-group">
+              <label>Transparansi</label>
+              <div class="slider-wrap">
+                <input id="spectrum-opacity" type="range" min="10" max="100" value="80" />
+                <span id="spectrum-opacity-val">80%</span>
+              </div>
+            </div>
+            <div class="control-group">
+              <label class="toggle-label">
+                <input id="spectrum-glow" type="checkbox" checked />
+                <span class="toggle"></span>
+                Efek Glow / Cahaya
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- BEAT DETECTION -->
+        <div class="panel-section">
+          <div class="efek-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12h6"/><path d="M11 2v4M13 2v4M11 18v4M13 18v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M2 12h4M18 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+            <h3>🥁 Beat Detection</h3>
+          </div>
+          <div class="bpm-display" id="bpm-display">
+            <span class="bpm-number" id="bpm-live">—</span>
+            <span class="bpm-label">BPM</span>
+            <div class="bpm-pulse" id="bpm-pulse"></div>
+          </div>
+          <div class="control-group">
+            <label>Sensitivitas Beat</label>
+            <div class="slider-wrap">
+              <input id="beat-sensitivity" type="range" min="1" max="10" value="5" />
+              <span id="beat-sensitivity-val">5</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- BEAT BACKGROUND -->
+        <div class="panel-section">
+          <div class="efek-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <h3>🎆 Efek Beat Background</h3>
+          </div>
+          <div class="control-group">
+            <label class="toggle-label">
+              <input id="toggle-beat-bg" type="checkbox" />
+              <span class="toggle"></span>
+              Background Ikuti Beat
+            </label>
+          </div>
+          <div id="beat-bg-opts" style="display:none">
+            <div class="beat-effect-grid">
+              <div class="beat-effect-card active" data-effect="zoom">
+                <span class="beat-icon">🔍</span>
+                <span>Zoom</span>
+              </div>
+              <div class="beat-effect-card" data-effect="shake">
+                <span class="beat-icon">〰️</span>
+                <span>Shake</span>
+              </div>
+              <div class="beat-effect-card" data-effect="flash">
+                <span class="beat-icon">⚡</span>
+                <span>Flash</span>
+              </div>
+              <div class="beat-effect-card" data-effect="color">
+                <span class="beat-icon">🌈</span>
+                <span>Color</span>
+              </div>
+              <div class="beat-effect-card" data-effect="blur">
+                <span class="beat-icon">💫</span>
+                <span>Blur</span>
+              </div>
+              <div class="beat-effect-card" data-effect="vignette">
+                <span class="beat-icon">🔮</span>
+                <span>Vignette</span>
+              </div>
+            </div>
+            <!-- Hidden select for JS compatibility -->
+            <select id="beat-bg-effect" style="display:none">
+              <option value="zoom">Zoom Pulse</option>
+              <option value="shake">Shake</option>
+              <option value="flash">Flash</option>
+              <option value="color">Color Shift</option>
+              <option value="blur">Blur Pulse</option>
+              <option value="vignette">Vignette</option>
+            </select>
+            <div class="control-group" style="margin-top:10px">
+              <label>Intensitas Efek</label>
+              <div class="slider-wrap">
+                <input id="beat-intensity" type="range" min="1" max="10" value="5" />
+                <span id="beat-intensity-val">5</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TRANSISI & PARTICLE -->
+        <div class="panel-section">
+          <div class="efek-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <h3>✨ Efek Partikel</h3>
+          </div>
+          <div class="control-group">
+            <label class="toggle-label">
+              <input id="toggle-particles" type="checkbox" />
+              <span class="toggle"></span>
+              Aktifkan Partikel
+            </label>
+          </div>
+          <div id="particle-opts" style="display:none">
+            <div class="control-group">
+              <label>Jenis Partikel</label>
+              <select id="particle-type">
+                <option value="star">⭐ Bintang</option>
+                <option value="circle">⚪ Lingkaran</option>
+                <option value="snow">❄️ Salju</option>
+                <option value="confetti">🎊 Konfeti</option>
+                <option value="fire">🔥 Api</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label>Jumlah Partikel</label>
+              <div class="slider-wrap">
+                <input id="particle-count" type="range" min="5" max="200" value="50" />
+                <span id="particle-count-val">50</span>
+              </div>
+            </div>
+            <div class="control-group">
+              <label>Warna Partikel</label>
+              <input id="particle-color" type="color" value="#7C3AED" />
+            </div>
+            <div class="control-group">
+              <label class="toggle-label">
+                <input id="particle-beat-sync" type="checkbox" checked />
+                <span class="toggle"></span>
+                Partikel Ikuti Beat
+              </label>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- TAB: TEKS -->
+      <div class="tab-content" id="tab-teks">
+        <div class="panel-section">
+          <button id="btn-add-text" class="btn-primary full-width">+ Tambah Teks</button>
+        </div>
+        <div class="panel-section" id="text-editor-panel" style="display:none">
+          <h3>✏️ Edit Teks</h3>
+          <div class="control-group">
+            <label>Teks</label>
+            <textarea id="text-content" rows="3" placeholder="Ketik teks di sini..."></textarea>
+          </div>
+          <div class="control-group">
+            <label>Font</label>
+            <select id="text-font">
+              <option value="Inter">Inter</option>
+              <option value="Arial">Arial</option>
+              <option value="Georgia">Georgia</option>
+              <option value="Courier New">Courier New</option>
+              <option value="Impact">Impact</option>
+              <option value="Verdana">Verdana</option>
+              <option value="Comic Sans MS">Comic Sans MS</option>
+            </select>
+          </div>
+          <div class="control-group two-col">
+            <div>
+              <label>Ukuran</label>
+              <input id="text-size" type="number" value="48" min="8" max="300" />
+            </div>
+            <div>
+              <label>Warna Teks</label>
+              <input id="text-color" type="color" value="#FFFFFF" />
+            </div>
+          </div>
+          <div class="control-group two-col">
+            <div>
+              <label>Warna BG</label>
+              <input id="text-bg-color" type="color" value="#000000" />
+            </div>
+            <div>
+              <label>BG Opacity</label>
+              <input id="text-bg-opacity" type="range" min="0" max="100" value="0" />
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Animasi Masuk</label>
+            <select id="text-anim-in">
+              <option value="none">Tidak Ada</option>
+              <option value="fade">Fade In</option>
+              <option value="slide-up">Geser Atas</option>
+              <option value="slide-left">Geser Kiri</option>
+              <option value="zoom">Zoom In</option>
+              <option value="bounce">Bouncing</option>
+              <option value="typewriter">Mesin Tik</option>
+            </select>
+          </div>
+          <div class="control-group">
+            <label>Perataan</label>
+            <div class="btn-group">
+              <button class="btn-align active" data-align="left">⬛◻◻</button>
+              <button class="btn-align" data-align="center">◻⬛◻</button>
+              <button class="btn-align" data-align="right">◻◻⬛</button>
+            </div>
+          </div>
+          <div class="control-group">
+            <label class="toggle-label">
+              <input id="text-shadow" type="checkbox" checked />
+              <span class="toggle"></span>
+              Bayangan Teks
+            </label>
+          </div>
+          <button id="btn-apply-text" class="btn-primary full-width">Terapkan</button>
+        </div>
+        <div class="panel-section">
+          <h3>📝 Daftar Teks</h3>
+          <div id="text-list" class="asset-list">
+            <p class="empty-hint">Belum ada teks. Klik "+ Tambah Teks".</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB: OVERLAY -->
+      <div class="tab-content" id="tab-overlay">
+        <div class="panel-section">
+          <h3>🖼️ Watermark / Logo</h3>
+          <div id="drop-zone-logo" class="drop-zone small">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <p><label for="input-logo" class="link">Upload Logo</label></p>
+            <input id="input-logo" type="file" accept="image/*" hidden />
+          </div>
+          <div id="logo-settings" style="display:none">
+            <div class="control-group">
+              <label>Ukuran Logo</label>
+              <div class="slider-wrap">
+                <input id="logo-size" type="range" min="20" max="400" value="120" />
+                <span id="logo-size-val">120px</span>
+              </div>
+            </div>
+            <div class="control-group">
+              <label>Opacity</label>
+              <div class="slider-wrap">
+                <input id="logo-opacity" type="range" min="10" max="100" value="80" />
+                <span id="logo-opacity-val">80%</span>
+              </div>
+            </div>
+            <div class="control-group">
+              <label>Posisi</label>
+              <div class="position-grid" id="logo-position-grid">
+                <button class="pos-btn" data-pos="tl">↖</button>
+                <button class="pos-btn" data-pos="tc">↑</button>
+                <button class="pos-btn" data-pos="tr">↗</button>
+                <button class="pos-btn" data-pos="ml">←</button>
+                <button class="pos-btn" data-pos="mc">⊙</button>
+                <button class="pos-btn" data-pos="mr">→</button>
+                <button class="pos-btn active" data-pos="bl">↙</button>
+                <button class="pos-btn" data-pos="bc">↓</button>
+                <button class="pos-btn" data-pos="br">↘</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <label class="toggle-label">
+                <input id="logo-beat-reactive" type="checkbox" checked />
+                <span class="toggle"></span>
+                Logo Ikuti Beat Audio
+              </label>
+            </div>
+            <div class="control-group">
+              <label>Efek Beat Logo</label>
+              <select id="logo-beat-effect">
+                <option value="scale">Scale Bounce</option>
+                <option value="glow">Glow Pulse</option>
+                <option value="rotate">Rotate</option>
+                <option value="shake">Shake</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="panel-section">
+          <h3>🎨 Overlay Gambar/Video</h3>
+          <div id="drop-zone-overlay" class="drop-zone small">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <p><label for="input-overlay" class="link">Upload Overlay</label></p>
+            <input id="input-overlay" type="file" multiple accept="image/*,video/*" hidden />
+          </div>
+          <div id="overlay-list" class="asset-list">
+            <p class="empty-hint">Belum ada overlay.</p>
+          </div>
+        </div>
+        <div class="panel-section">
+          <h3>🔳 Filter / Efek</h3>
+          <div class="filter-grid" id="filter-grid">
+            <div class="filter-item active" data-filter="none"><span>Normal</span></div>
+            <div class="filter-item" data-filter="grayscale"><span>Hitam Putih</span></div>
+            <div class="filter-item" data-filter="sepia"><span>Sepia</span></div>
+            <div class="filter-item" data-filter="invert"><span>Invert</span></div>
+            <div class="filter-item" data-filter="vintage"><span>Vintage</span></div>
+            <div class="filter-item" data-filter="cool"><span>Cool</span></div>
+            <div class="filter-item" data-filter="warm"><span>Warm</span></div>
+            <div class="filter-item" data-filter="vivid"><span>Vivid</span></div>
+          </div>
+          <div class="control-group">
+            <label>Kecerahan</label>
+            <div class="slider-wrap"><input id="adj-brightness" type="range" min="0" max="200" value="100"/><span id="adj-brightness-val">100</span></div>
+          </div>
+          <div class="control-group">
+            <label>Kontras</label>
+            <div class="slider-wrap"><input id="adj-contrast" type="range" min="0" max="200" value="100"/><span id="adj-contrast-val">100</span></div>
+          </div>
+          <div class="control-group">
+            <label>Saturasi</label>
+            <div class="slider-wrap"><input id="adj-saturation" type="range" min="0" max="300" value="100"/><span id="adj-saturation-val">100</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB: SUBTITLE -->
+      <div class="tab-content" id="tab-subtitle">
+        <div class="panel-section">
+          <h3>🤖 Subtitle Otomatis (Groq AI)</h3>
+          <div class="control-group">
+            <label>Groq API Key</label>
+            <div class="input-eye">
+              <input id="groq-api-key" type="password" placeholder="gsk_..." />
+              <button id="btn-toggle-key" class="btn-icon-sm">👁</button>
+            </div>
+            <span class="hint">Dapatkan di <a href="https://console.groq.com" target="_blank">console.groq.com</a> (Gratis)</span>
+          </div>
+          <div class="control-group">
+            <label>Bahasa Audio</label>
+            <select id="subtitle-lang">
+              <option value="id">Indonesia</option>
+              <option value="en">English</option>
+              <option value="auto">Deteksi Otomatis</option>
+            </select>
+          </div>
+          <button id="btn-generate-subtitle" class="btn-primary full-width">
+            🎙️ Generate Subtitle Otomatis
+          </button>
+          <div id="subtitle-status" class="status-info" style="display:none"></div>
+        </div>
+        <div class="panel-section">
+          <h3>🎨 Gaya Subtitle</h3>
+          <div class="control-group two-col">
+            <div>
+              <label>Ukuran Font</label>
+              <input id="sub-size" type="number" value="36" min="16" max="100" />
+            </div>
+            <div>
+              <label>Warna</label>
+              <input id="sub-color" type="color" value="#FFFFFF" />
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Gaya Kotak</label>
+            <select id="sub-box-style">
+              <option value="shadow">Bayangan Teks</option>
+              <option value="outline">Outline</option>
+              <option value="box">Kotak Solid</option>
+              <option value="box-blur">Kotak Blur</option>
+            </select>
+          </div>
+          <div class="control-group">
+            <label>Posisi</label>
+            <select id="sub-position">
+              <option value="bottom">Bawah</option>
+              <option value="top">Atas</option>
+            </select>
+          </div>
+          <div class="control-group">
+            <label class="toggle-label">
+              <input id="sub-karaoke" type="checkbox" />
+              <span class="toggle"></span>
+              Mode Karaoke (highlight per kata)
+            </label>
+          </div>
+        </div>
+        <div class="panel-section">
+          <h3>📋 Edit Subtitle</h3>
+          <div id="subtitle-editor-list">
+            <p class="empty-hint">Generate subtitle atau tambah manual.</p>
+          </div>
+          <button id="btn-add-subtitle-manual" class="btn-secondary full-width">+ Tambah Manual</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER: PREVIEW + CANVAS -->
+    <section id="preview-area">
+      <div id="canvas-wrap">
+        <canvas id="main-canvas"></canvas>
+        <div id="canvas-overlay-ui">
+          <!-- Drag handles untuk overlay items -->
+        </div>
+        <div id="preview-controls">
+          <div id="preview-time">00:00 / 00:00</div>
+          <div class="preview-btns">
+            <button id="prev-skip-back" title="Mundur 5 detik">⏮</button>
+            <button id="prev-play-pause" title="Putar/Jeda">▶</button>
+            <button id="prev-skip-fwd" title="Maju 5 detik">⏭</button>
+          </div>
+          <div class="preview-right">
+            <button id="prev-mute" title="Matikan Suara">🔊</button>
+            <button id="prev-fullscreen" title="Layar Penuh">⛶</button>
+          </div>
+        </div>
+      </div>
+      <div id="canvas-info-bar">
+        <span id="canvas-resolution">1920 × 1080</span>
+        <span id="canvas-fps">30 fps</span>
+        <span id="canvas-duration">Durasi: 0:00</span>
+        <span id="canvas-codec">WebCodecs: Aktif</span>
+      </div>
+    </section>
+
+    <!-- RIGHT PANEL -->
+    <aside id="panel-right">
+      <div class="panel-section">
+        <h3>⚙️ Pengaturan Proyek</h3>
+        <div class="control-group">
+          <label>Resolusi Output</label>
+          <select id="output-resolution">
+            <option value="426x240">240p (426×240)</option>
+            <option value="640x360">360p (640×360)</option>
+            <option value="854x480">480p (854×480)</option>
+            <option value="1280x720" selected>720p (1280×720) — HD</option>
+            <option value="1920x1080">1080p (1920×1080) — Full HD</option>
+            <option value="2560x1440">1440p (2560×1440) — 2K</option>
+            <option value="3840x2160">2160p (3840×2160) — 4K</option>
+            <option value="custom">Custom...</option>
+          </select>
+        </div>
+        <div id="custom-res-group" style="display:none" class="control-group two-col">
+          <div><label>Lebar</label><input id="custom-width" type="number" value="1920" /></div>
+          <div><label>Tinggi</label><input id="custom-height" type="number" value="1080" /></div>
+        </div>
+        <div class="control-group">
+          <label>Frame Rate (FPS)</label>
+          <select id="output-fps">
+            <option value="24">24 fps — Sinema</option>
+            <option value="25">25 fps — PAL</option>
+            <option value="30" selected>30 fps — Standard</option>
+            <option value="60">60 fps — Smooth</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label>Format Output</label>
+          <select id="output-format">
+            <option value="mp4">MP4 (H.264)</option>
+            <option value="webm">WebM (VP9)</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label>Kualitas Video</label>
+          <select id="output-quality">
+            <option value="low">Rendah (File kecil)</option>
+            <option value="medium" selected>Sedang (Seimbang)</option>
+            <option value="high">Tinggi (Kualitas baik)</option>
+            <option value="lossless">Lossless (File sangat besar)</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label>Rasio Aspek</label>
+          <select id="output-aspect">
+            <option value="16:9" selected>16:9 — Landscape (YouTube)</option>
+            <option value="9:16">9:16 — Portrait (Reels/TikTok)</option>
+            <option value="1:1">1:1 — Square (Instagram)</option>
+            <option value="4:3">4:3 — Classic</option>
+            <option value="21:9">21:9 — Cinematic</option>
+          </select>
+        </div>
+      </div>
+      <div class="panel-section">
+        <h3>🎚️ Antrian Render</h3>
+        <div id="render-queue" class="render-queue-list">
+          <p class="empty-hint">Belum ada antrian render.</p>
+        </div>
+        <button id="btn-add-render-job" class="btn-secondary full-width">+ Tambah ke Antrian</button>
+        <button id="btn-start-render-all" class="btn-primary full-width" style="margin-top:8px">
+          🚀 Render Semua Antrian
+        </button>
+      </div>
+      <div class="panel-section">
+        <h3>📊 Info Render</h3>
+        <div id="render-stats" class="render-stats">
+          <div class="stat-item"><span>Status</span><span id="stat-status">Siap</span></div>
+          <div class="stat-item"><span>Progress</span><span id="stat-progress">0%</span></div>
+          <div class="stat-item"><span>FPS Render</span><span id="stat-fps">—</span></div>
+          <div class="stat-item"><span>ETA</span><span id="stat-eta">—</span></div>
+          <div class="stat-item"><span>Frame</span><span id="stat-frame">0 / 0</span></div>
+          <div class="stat-item"><span>Codec</span><span id="stat-codec">—</span></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- TIMELINE -->
+  <section id="timeline-section">
+    <div id="timeline-toolbar">
+      <span class="timeline-label">📅 Timeline</span>
+      <div class="timeline-zoom">
+        <button id="tl-zoom-out">−</button>
+        <span id="tl-zoom-val">100%</span>
+        <button id="tl-zoom-in">+</button>
+      </div>
+      <button id="tl-fit" class="btn-small">Sesuaikan</button>
+    </div>
+    <div id="timeline-ruler"></div>
+    <div id="timeline-tracks">
+      <div class="track-labels">
+        <div class="track-label">🎬 Video</div>
+        <div class="track-label">🖼️ Overlay</div>
+        <div class="track-label">🎵 Audio</div>
+        <div class="track-label">📝 Teks</div>
+        <div class="track-label">💬 Subtitle</div>
+      </div>
+      <div class="tracks-content" id="tracks-content">
+        <div class="track" id="track-video"></div>
+        <div class="track" id="track-overlay"></div>
+        <div class="track" id="track-audio"></div>
+        <div class="track" id="track-text"></div>
+        <div class="track" id="track-subtitle"></div>
+        <div id="timeline-playhead"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RENDER LOGS -->
+  <section id="render-logs-section">
+    <div id="render-logs-header">
+      <span>📋 Log Render</span>
+      <div class="logs-actions">
+        <button id="btn-clear-logs" class="btn-small">Bersihkan</button>
+        <button id="btn-toggle-logs" class="btn-small">▼</button>
+      </div>
+    </div>
+    <div id="render-logs-body">
+      <div id="render-logs-output">
+        <span class="log-info">[SpeedRender] v1.0.0 siap. Browser: <span id="browser-info"></span></span><br/>
+        <span class="log-info">[WebCodecs] Memeriksa dukungan browser...</span><br/>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETTINGS MODAL -->
+  <div id="modal-settings" class="modal-backdrop" style="display:none">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>⚙️ Pengaturan</h2>
+        <button class="modal-close" id="btn-close-settings">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="control-group">
+          <label>Groq API Key</label>
+          <div class="input-eye">
+            <input id="settings-groq-key" type="password" placeholder="gsk_..." />
+            <button class="btn-icon-sm" onclick="toggleKeyVisibility('settings-groq-key')">👁</button>
+          </div>
+          <span class="hint">Dibutuhkan untuk fitur Subtitle Otomatis</span>
+        </div>
+        <div class="control-group">
+          <label>Tema UI</label>
+          <select id="settings-theme">
+            <option value="dark">Gelap (Dark)</option>
+            <option value="midnight">Midnight Purple</option>
+            <option value="ocean">Ocean Blue</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label class="toggle-label">
+            <input id="settings-hardware-accel" type="checkbox" checked />
+            <span class="toggle"></span>
+            Akselerasi Hardware (WebCodecs)
+          </label>
+        </div>
+        <div class="control-group">
+          <label class="toggle-label">
+            <input id="settings-auto-save" type="checkbox" checked />
+            <span class="toggle"></span>
+            Auto-save Proyek (LocalStorage)
+          </label>
+        </div>
+        <div class="control-group">
+          <label>Bahasa</label>
+          <select id="settings-lang">
+            <option value="id" selected>Bahasa Indonesia</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-secondary" id="btn-close-settings2">Batal</button>
+        <button class="btn-primary" id="btn-save-settings">Simpan Pengaturan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RENDER MODAL -->
+  <div id="modal-render" class="modal-backdrop" style="display:none">
+    <div class="modal modal-large">
+      <div class="modal-header">
+        <h2>🚀 Render & Export</h2>
+        <button class="modal-close" id="btn-close-render">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="render-config">
+          <div class="config-col">
+            <h4>🎯 Pengaturan Render</h4>
+            <div class="control-group">
+              <label>Nama File Output</label>
+              <input id="render-filename" type="text" value="speedrender_output" />
+            </div>
+            <div class="control-group">
+              <label>Resolusi</label>
+              <select id="render-res">
+                <option value="854x480">480p</option>
+                <option value="1280x720" selected>720p HD</option>
+                <option value="1920x1080">1080p Full HD</option>
+                <option value="2560x1440">1440p 2K</option>
+                <option value="3840x2160">2160p 4K</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label>Format</label>
+              <select id="render-fmt">
+                <option value="mp4">MP4 (H.264)</option>
+                <option value="webm">WebM (VP9)</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label>FPS</label>
+              <select id="render-fps-modal">
+                <option value="24">24 fps</option>
+                <option value="30" selected>30 fps</option>
+                <option value="60">60 fps</option>
+              </select>
+            </div>
+          </div>
+          <div class="config-col">
+            <h4>📦 Antrian Multi-Render</h4>
+            <div id="render-modal-queue" class="render-queue-display"></div>
+            <button id="btn-add-to-queue-modal" class="btn-secondary full-width">+ Tambah Variasi Render</button>
+          </div>
+        </div>
+        <div id="render-progress-area" style="display:none">
+          <h4>⏳ Sedang Merender...</h4>
+          <div class="progress-bar-wrap">
+            <div class="progress-bar" id="render-progress-bar"></div>
+          </div>
+          <div id="render-progress-text">Mempersiapkan...</div>
+          <div id="render-live-stats" class="render-live-stats">
+            <span>FPS: <strong id="rl-fps">—</strong></span>
+            <span>Frame: <strong id="rl-frame">—</strong></span>
+            <span>ETA: <strong id="rl-eta">—</strong></span>
+            <span>Ukuran: <strong id="rl-size">—</strong></span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-secondary" id="btn-close-render2">Tutup</button>
+        <button class="btn-primary" id="btn-start-render">🎬 Mulai Render</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTIFICATION TOAST -->
+  <div id="toast-container"></div>
+
+  <!-- SCRIPTS -->
+  <script src="js/utils.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/canvas.js"></script>
+  <script src="js/overlay.js"></script>
+  <script src="js/timeline.js"></script>
+  <script src="js/subtitle.js"></script>
+  <script src="js/encoder.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

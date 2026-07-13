@@ -24,6 +24,14 @@ const AudioEngine = (() => {
   let peakHistory = new Float32Array(128);
   let beatDecay = 0;
   let engineLoopId = null;
+
+  // Mastering settings
+  let masteringBass = 0;
+  let masteringTreble = 0;
+  let masteringReverb = 0; // 0-1
+  let masteringCompressor = false;
+  
+  let bassEQ, trebleEQ, compressor, convolver, reverbDry, reverbWet;
   
   let globalStartOffset = 0; // Where in the total playlist we started playing
   let contextTimeAtStart = 0;
@@ -36,9 +44,56 @@ const AudioEngine = (() => {
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = FFT_SIZE;
       analyser.smoothingTimeConstant = 0.8;
+      
+      // -- Mastering Nodes Setup --
+      bassEQ = audioCtx.createBiquadFilter();
+      bassEQ.type = 'lowshelf';
+      bassEQ.frequency.value = 250;
+      bassEQ.gain.value = masteringBass;
+
+      trebleEQ = audioCtx.createBiquadFilter();
+      trebleEQ.type = 'highshelf';
+      trebleEQ.frequency.value = 4000;
+      trebleEQ.gain.value = masteringTreble;
+
+      compressor = audioCtx.createDynamicsCompressor();
+      compressor.knee.value = 40;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.25;
+      compressor.threshold.value = masteringCompressor ? -24 : 0;
+      compressor.ratio.value = masteringCompressor ? 4 : 1;
+
+      convolver = audioCtx.createConvolver();
+      // Generate simple impulse response
+      const length = audioCtx.sampleRate * 2;
+      const impulse = audioCtx.createBuffer(2, length, audioCtx.sampleRate);
+      for (let i = 0; i < length; i++) {
+        const decay = Math.pow(1 - i / length, 3);
+        impulse.getChannelData(0)[i] = (Math.random() * 2 - 1) * decay;
+        impulse.getChannelData(1)[i] = (Math.random() * 2 - 1) * decay;
+      }
+      convolver.buffer = impulse;
+
+      reverbWet = audioCtx.createGain();
+      reverbWet.gain.value = masteringReverb;
+      reverbDry = audioCtx.createGain();
+      reverbDry.gain.value = 1 - (masteringReverb * 0.5);
+
       gainNode = audioCtx.createGain();
       gainNode.gain.value = 1.0;
-      analyser.connect(gainNode);
+
+      // Connect: analyser -> EQ -> Comp -> Split(Dry/Wet) -> gainNode -> destination
+      analyser.connect(bassEQ);
+      bassEQ.connect(trebleEQ);
+      trebleEQ.connect(compressor);
+
+      compressor.connect(reverbDry);
+      compressor.connect(convolver);
+      convolver.connect(reverbWet);
+
+      reverbDry.connect(gainNode);
+      reverbWet.connect(gainNode);
+
       gainNode.connect(audioCtx.destination);
 
       if (!engineLoopId) {
@@ -107,7 +162,7 @@ const AudioEngine = (() => {
   }
 
   function stopAll() {
-    sourceNodes.forEach(s => { try { s.stop(); } catch(e){} });
+    sourceNodes.forEach(s => { try { s.stop(); s.disconnect(); } catch(e){} });
     sourceNodes = [];
     isPlaying = false;
   }
@@ -154,8 +209,9 @@ const AudioEngine = (() => {
 
     src.onended = () => {
       if (!isPlaying || !sourceNodes.includes(src)) return; // Stopped manually or another track playing
-      // Chain to next track automatically
       const nextGlobalOffset = globalStartOffset + (audioCtx.currentTime - contextTimeAtStart);
+      // BUG-N FIX: Guard agar tidak infinite loop jika offset tidak maju (floating point / audio pendek)
+      if (nextGlobalOffset < globalStartOffset + 0.05) return;
       playFrom(nextGlobalOffset);
     };
   }
@@ -177,6 +233,31 @@ const AudioEngine = (() => {
     return globalStartOffset + (audioCtx.currentTime - contextTimeAtStart);
   }
 
+  function setMastering(bass, treble, reverbPct, useCompressor) {
+    masteringBass = bass;
+    masteringTreble = treble;
+    masteringReverb = reverbPct / 100;
+    masteringCompressor = useCompressor;
+
+    if (bassEQ) bassEQ.gain.value = bass;
+    if (trebleEQ) trebleEQ.gain.value = treble;
+    
+    if (compressor) {
+      if (useCompressor) {
+        compressor.threshold.value = -24;
+        compressor.ratio.value = 4;
+      } else {
+        compressor.threshold.value = 0;
+        compressor.ratio.value = 1;
+      }
+    }
+    
+    if (reverbWet && reverbDry) {
+      reverbWet.gain.value = masteringReverb;
+      reverbDry.gain.value = 1 - (masteringReverb * 0.5);
+    }
+  }
+
   // ── OFFLINE AUDIO RENDERER (For Video Export) ───────────────────
   async function generateOfflineMix(targetDurationSeconds) {
     if (audioBuffers.length === 0 || targetDurationSeconds <= 0) return null;
@@ -186,6 +267,51 @@ const AudioEngine = (() => {
     const length = Math.ceil(targetDurationSeconds * sampleRate);
     
     const offlineCtx = new OfflineAudioContext(channels, length, sampleRate);
+    
+    // Create mix gain and apply mastering chain
+    const mixGain = offlineCtx.createGain();
+    mixGain.gain.value = 1.0;
+
+    const oBassEQ = offlineCtx.createBiquadFilter();
+    oBassEQ.type = 'lowshelf';
+    oBassEQ.frequency.value = 250;
+    oBassEQ.gain.value = masteringBass;
+
+    const oTrebleEQ = offlineCtx.createBiquadFilter();
+    oTrebleEQ.type = 'highshelf';
+    oTrebleEQ.frequency.value = 4000;
+    oTrebleEQ.gain.value = masteringTreble;
+
+    const oComp = offlineCtx.createDynamicsCompressor();
+    oComp.knee.value = 40;
+    oComp.attack.value = 0.003;
+    oComp.release.value = 0.25;
+    oComp.threshold.value = masteringCompressor ? -24 : 0;
+    oComp.ratio.value = masteringCompressor ? 4 : 1;
+
+    const oConv = offlineCtx.createConvolver();
+    const ilength = sampleRate * 2;
+    const iBuf = offlineCtx.createBuffer(2, ilength, sampleRate);
+    for (let i = 0; i < ilength; i++) {
+      const decay = Math.pow(1 - i / ilength, 3);
+      iBuf.getChannelData(0)[i] = (Math.random() * 2 - 1) * decay;
+      iBuf.getChannelData(1)[i] = (Math.random() * 2 - 1) * decay;
+    }
+    oConv.buffer = iBuf;
+
+    const oRWet = offlineCtx.createGain();
+    oRWet.gain.value = masteringReverb;
+    const oRDry = offlineCtx.createGain();
+    oRDry.gain.value = 1 - (masteringReverb * 0.5);
+
+    mixGain.connect(oBassEQ);
+    oBassEQ.connect(oTrebleEQ);
+    oTrebleEQ.connect(oComp);
+    oComp.connect(oRDry);
+    oComp.connect(oConv);
+    oConv.connect(oRWet);
+    oRDry.connect(offlineCtx.destination);
+    oRWet.connect(offlineCtx.destination);
     
     let currentTime = 0;
     let idx = 0;
@@ -203,7 +329,7 @@ const AudioEngine = (() => {
       }
       const src = offlineCtx.createBufferSource();
       src.buffer = item.buffer;
-      src.connect(offlineCtx.destination);
+      src.connect(mixGain);
       src.start(currentTime);
       currentTime += item.duration;
       idx++;
@@ -492,7 +618,7 @@ const AudioEngine = (() => {
     playFrom, pause, resume, stopAll, getCurrentTime, getTotalDuration,
     startSpectrum, stopSpectrum, getFreqData, getWaveData, setBeatSensitivity,
     onBeat, offBeat, getBeatDecay,
-    generateOfflineMix, detectBeatOffline,
+    generateOfflineMix, detectBeatOffline, setMastering,
     get audioBuffers() { return audioBuffers; },
     get bpmData() { return bpmData; },
     get isPlaying() { return isPlaying; },

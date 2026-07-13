@@ -7,7 +7,7 @@
   <title>SpeedRender — Editor Video Gratis</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&family=JetBrains+Mono:wght@400;500&family=Anton&family=Bangers&family=Oswald:wght@400;700&family=Pacifico&family=Montserrat:wght@700;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -154,6 +154,37 @@
               Putar Ulang (Loop)
             </label>
           </div>
+
+          <hr style="border-color: #374151; margin: 20px 0; border-style: solid; border-width: 1px 0 0 0;">
+          <h3>✨ Mastering Audio Profesional</h3>
+          <div class="control-group">
+            <label>Equalizer (Bass)</label>
+            <div class="slider-wrap">
+              <input id="audio-eq-bass" type="range" min="-15" max="15" value="0" />
+              <span id="audio-eq-bass-val">0dB</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Equalizer (Treble)</label>
+            <div class="slider-wrap">
+              <input id="audio-eq-treble" type="range" min="-15" max="15" value="0" />
+              <span id="audio-eq-treble-val">0dB</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Reverb (Ruang Gema)</label>
+            <div class="slider-wrap">
+              <input id="audio-reverb" type="range" min="0" max="100" value="0" />
+              <span id="audio-reverb-val">0%</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label class="toggle-label">
+              <input id="audio-compressor" type="checkbox" />
+              <span class="toggle"></span>
+              Kompresor (Ratakan Suara)
+            </label>
+          </div>
         </div>
       </div>
       <!-- TAB: LIRIK (AssemblyAI) -->
@@ -161,7 +192,7 @@
         <div class="panel-section subtitle-header-box">
           <div class="subtitle-header-title">
             <h3>Lirik / Karaoke API</h3>
-            <p>Hasilkan lirik otomatis menggunakan AI dari AssemblyAI. Timing per kata sangat akurat.</p>
+            <p>Hasilkan lirik otomatis menggunakan AI dari Groq Whisper. Sangat cepat dan akurat.</p>
           </div>
           <div class="subtitle-box mt-10">
             <div class="control-group toggle-row">
@@ -176,15 +207,15 @@
 
         <div class="panel-section subtitle-box">
           <div class="flex-title">
-            <h3>🔑 Pengaturan AssemblyAI</h3>
+            <h3>🔑 Pengaturan Groq API</h3>
           </div>
           <div class="control-group mt-10">
             <label>API Key</label>
             <div style="display: flex; gap: 8px;">
-              <input type="password" id="assembly-api-key" placeholder="Masukkan API Key..." style="flex: 1; padding: 6px; border-radius: 4px; border: 1px solid #4B5563; background: #1F2937; color: white;" />
+              <input type="password" id="groq-api-key" placeholder="Masukkan API Key..." style="flex: 1; padding: 6px; border-radius: 4px; border: 1px solid #4B5563; background: #1F2937; color: white;" />
               <button id="btn-toggle-key" class="btn-secondary" style="padding: 0 10px;">👁️</button>
             </div>
-            <p id="assembly-status-text" class="box-hint mt-5" style="color: #ef4444;">API Key belum disimpan. Fitur AI tidak aktif.</p>
+            <p id="groq-status-text" class="box-hint mt-5" style="color: #ef4444;">API Key belum disimpan. Fitur AI tidak aktif.</p>
           </div>
         </div>
 
@@ -236,6 +267,47 @@
               <input type="color" id="highlight-color" value="#ffd54a" />
               <input type="text" id="highlight-color-hex" value="#ffd54a" class="hex-input" />
             </div>
+          </div>
+
+          <div class="control-group mt-15">
+            <label>Jenis Font Lirik</label>
+            <select id="sub-font" style="width: 100%; padding: 6px; border-radius: 4px; background: #1F2937; color: white; border: 1px solid #4B5563; font-family: Inter;">
+              <option value="Inter" style="font-family: Inter;">Inter (Standar / Modern)</option>
+              <option value="Anton" style="font-family: Anton;">Anton (Tebal / Impact)</option>
+              <option value="Oswald" style="font-family: Oswald;">Oswald (Tinggi / Condensed)</option>
+              <option value="Bangers" style="font-family: Bangers;">Bangers (Komik / Seru)</option>
+              <option value="Pacifico" style="font-family: Pacifico;">Pacifico (Tegak Bersambung)</option>
+              <option value="Montserrat" style="font-family: Montserrat;">Montserrat (Premium Sans)</option>
+            </select>
+          </div>
+
+          <div class="control-group mt-15">
+            <label>Gaya Visual Lirik</label>
+            <select id="sub-box-style" style="width: 100%; padding: 6px; border-radius: 4px; background: #1F2937; color: white; border: 1px solid #4B5563;">
+              <option value="shadow">Shadow (Bayangan Halus)</option>
+              <option value="outline">Outline (Garis Tepi)</option>
+              <option value="3d">Faux 3D (Teks Ekstrusi)</option>
+              <option value="box">Box (Latar Kotak)</option>
+              <option value="box-blur">Box Blur (Latar Transparan)</option>
+            </select>
+          </div>
+
+          <div class="control-group mt-15">
+            <label>Mode / Transformasi Lirik</label>
+            <select id="sub-transform-mode" style="width: 100%; padding: 6px; border-radius: 4px; background: #1F2937; color: white; border: 1px solid #4B5563;">
+              <option value="normal">Normal</option>
+              <option value="tilt-left">Miring Kiri (Perspective)</option>
+              <option value="tilt-right">Miring Kanan (Perspective)</option>
+              <option value="scroll-up">Multi-baris (Berjalan Naik)</option>
+            </select>
+          </div>
+
+          <div class="control-group mt-15">
+            <label style="display:flex;justify-content:space-between">
+              <span>Rotasi Lirik</span>
+              <span id="sub-rotation-val">0°</span>
+            </label>
+            <input type="range" id="sub-rotation" min="0" max="360" value="0" />
           </div>
 
           <div class="control-group mt-15">
@@ -409,8 +481,11 @@
               <option value="steps">Steps</option>
             </select>
             <div class="control-group" style="margin-top:10px">
-              <label>Warna Utama</label>
-              <input id="spectrum-color" type="color" value="#7C3AED" />
+              <label>Warna Gradasi Spektrum</label>
+              <div style="display:flex; gap:10px;">
+                <input id="spectrum-color" type="color" value="#7C3AED" title="Warna 1" style="flex:1" />
+                <input id="spectrum-color2" type="color" value="#2563EB" title="Warna 2" style="flex:1" />
+              </div>
             </div>
             <div class="control-group">
               <label>Posisi di Video</label>
@@ -533,8 +608,13 @@
                 <span>Grayscale</span>
               </div>
               <div class="beat-effect-card" data-effect="glow-burst">
-                <span class="beat-icon">🌟</span>
-                <span>Glow Burst</span>
+                <span class="icon">✨</span><span class="label">Burst</span>
+              </div>
+              <div class="beat-effect-card" data-effect="rain">
+                <span class="icon">🌧️</span><span class="label">Hujan</span>
+              </div>
+              <div class="beat-effect-card" data-effect="smoke">
+                <span class="icon">💨</span><span class="label">Asap</span>
               </div>
             </div>
             <!-- Hidden select for JS compatibility -->
@@ -550,6 +630,8 @@
               <option value="old-film">Old Film</option>
               <option value="grayscale">Grayscale</option>
               <option value="glow-burst">Glow Burst</option>
+              <option value="rain">Hujan</option>
+              <option value="smoke">Asap</option>
             </select>
             <div class="control-group" style="margin-top:10px">
               <label>Intensitas Efek</label>
@@ -677,28 +759,19 @@
           </div>
         </div>
         <div class="panel-section">
-          <h3>🔳 Filter / Efek</h3>
-          <div class="filter-grid" id="filter-grid">
-            <div class="filter-item active" data-filter="none"><span>Normal</span></div>
-            <div class="filter-item" data-filter="grayscale"><span>Hitam Putih</span></div>
-            <div class="filter-item" data-filter="sepia"><span>Sepia</span></div>
-            <div class="filter-item" data-filter="invert"><span>Invert</span></div>
-            <div class="filter-item" data-filter="vintage"><span>Vintage</span></div>
-            <div class="filter-item" data-filter="cool"><span>Cool</span></div>
-            <div class="filter-item" data-filter="warm"><span>Warm</span></div>
-            <div class="filter-item" data-filter="vivid"><span>Vivid</span></div>
-          </div>
+          <h3>🔳 Animasi Logo Berlanjut</h3>
+          <p class="box-hint mb-10">Animasi ini berjalan terus-menerus terlepas dari dentuman bass audio.</p>
           <div class="control-group">
-            <label>Kecerahan</label>
-            <div class="slider-wrap"><input id="adj-brightness" type="range" min="0" max="200" value="100"/><span id="adj-brightness-val">100</span></div>
+            <label>Mode Animasi</label>
+            <select id="logo-anim-mode">
+              <option value="none">Tidak Ada (Normal)</option>
+              <option value="rotate">Berputar (360° Terus-menerus)</option>
+              <option value="pulse">Denyut (Pulse Perlahan)</option>
+            </select>
           </div>
-          <div class="control-group">
-            <label>Kontras</label>
-            <div class="slider-wrap"><input id="adj-contrast" type="range" min="0" max="200" value="100"/><span id="adj-contrast-val">100</span></div>
-          </div>
-          <div class="control-group">
-            <label>Saturasi</label>
-            <div class="slider-wrap"><input id="adj-saturation" type="range" min="0" max="300" value="100"/><span id="adj-saturation-val">100</span></div>
+          <div class="control-group mt-10">
+            <label>Kecepatan Animasi</label>
+            <div class="slider-wrap"><input id="logo-anim-speed" type="range" min="1" max="100" value="30"/><span id="logo-anim-speed-val">30</span></div>
           </div>
         </div>
       </div>
@@ -872,12 +945,12 @@
       </div>
       <div class="modal-body">
         <div class="control-group">
-          <label>AssemblyAI API Key</label>
-          <div class="input-eye">
-            <input id="settings-assembly-key" type="password" placeholder="Masukkan API Key..." />
-            <button class="btn-icon-sm" onclick="toggleKeyVisibility('settings-assembly-key')">👁</button>
+          <label>Groq API Key</label>
+          <div class="input-with-button">
+            <input id="settings-groq-key" type="password" placeholder="Masukkan API Key..." />
+            <button class="btn-icon-sm" onclick="toggleKeyVisibility('settings-groq-key')">👁</button>
           </div>
-          <span class="hint">Dibutuhkan untuk fitur Subtitle Otomatis</span>
+          <p class="box-hint">Digunakan untuk auto-generate subtitle super cepat via AI (Whisper).</p>
         </div>
         <div class="control-group">
           <label>Tema UI</label>
@@ -957,7 +1030,7 @@
               </select>
             </div>
             <div class="control-group">
-              <label>Durasi (Menit)</label>
+              <label>Durasi (Detik)</label>
               <input id="render-duration" type="number" min="0" placeholder="0 = Otomatis (sesuai audio)" />
               <small style="color: #8c8fa3; font-size: 11px; display: block; margin-top: 4px;">Kosongkan / 0 untuk durasi otomatis</small>
             </div>

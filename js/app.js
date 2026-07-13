@@ -50,8 +50,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const t = e.detail.time;
     if (window._previewVideo) window._previewVideo.currentTime = t;
     Timeline.setCurrentTime(t);
-    CanvasRenderer.setCurrentTime(t);
     SubtitleEngine.updateCurrentSubtitle(t);
+    CanvasRenderer.setCurrentTime(t);
   });
 
   // ── UI WIRING (Pills & Inputs) ───────────────────────────────
@@ -255,6 +255,24 @@ document.addEventListener('DOMContentLoaded', () => {
     AudioEngine.setVolume(parseInt(val));
   });
 
+  // ── MASTERING AUDIO ──────────────────────────────────────────
+  function updateMastering() {
+    const bass = parseFloat(document.getElementById('audio-eq-bass')?.value || 0);
+    const treble = parseFloat(document.getElementById('audio-eq-treble')?.value || 0);
+    const reverb = parseFloat(document.getElementById('audio-reverb')?.value || 0);
+    const comp = document.getElementById('audio-compressor')?.checked || false;
+    AudioEngine.setMastering(bass, treble, reverb, comp);
+  }
+
+  ['audio-eq-bass', 'audio-eq-treble', 'audio-reverb'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', e => {
+      const valEl = document.getElementById(id + '-val');
+      if (valEl) valEl.textContent = e.target.value + (id.includes('eq') ? 'dB' : '%');
+      updateMastering();
+    });
+  });
+  document.getElementById('audio-compressor')?.addEventListener('change', updateMastering);
+
   // ── SPECTRUM TOGGLE & CARDS ──────────────────────────────────
   document.getElementById('toggle-spectrum').addEventListener('change', e => {
     const on = e.target.checked;
@@ -293,7 +311,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (sel) sel.value = 'custom';
   };
 
-  ['spectrum-color'].forEach(id => {
+  ['spectrum-color', 'spectrum-color2'].forEach(id => {
     document.getElementById(id)?.addEventListener('input', updateSpectrum);
   });
 
@@ -313,10 +331,11 @@ document.addEventListener('DOMContentLoaded', () => {
       on,
       document.getElementById('spectrum-style').value,
       document.getElementById('spectrum-color').value,
+      document.getElementById('spectrum-color2')?.value || '#2563EB',
       document.getElementById('spectrum-position').value,
       parseInt(document.getElementById('spectrum-height')?.value || 35),
       parseInt(document.getElementById('spectrum-opacity')?.value || 80),
-      document.getElementById('spectrum-glow')?.checked !== false,
+      document.getElementById('spectrum-glow')?.checked !== false
     );
   }
 
@@ -429,6 +448,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('logo-opacity-val').textContent = e.target.value + '%';
     CanvasRenderer.setLogoConfig({ opacity: parseInt(e.target.value) });
   });
+  window.app = window.app || {};
+  window.app.setCustomLogoUI = () => {
+    document.querySelectorAll('.pos-btn').forEach(b => b.classList.remove('active'));
+  };
+
   document.querySelectorAll('.pos-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.pos-btn').forEach(b => b.classList.remove('active'));
@@ -442,6 +466,26 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('logo-beat-effect').addEventListener('change', e => {
     CanvasRenderer.setLogoBeatReactive(document.getElementById('logo-beat-reactive').checked, e.target.value);
   });
+  
+  // Animasi Berlanjut
+  ['logo-anim-mode', 'logo-anim-speed'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', (e) => {
+      if (id === 'logo-anim-speed') {
+        const valEl = document.getElementById('logo-anim-speed-val');
+        if (valEl) valEl.textContent = e.target.value;
+      }
+      CanvasRenderer.setLogoAnim(
+        document.getElementById('logo-anim-mode').value,
+        parseInt(document.getElementById('logo-anim-speed').value)
+      );
+    });
+    document.getElementById(id)?.addEventListener('change', () => {
+      CanvasRenderer.setLogoAnim(
+        document.getElementById('logo-anim-mode').value,
+        parseInt(document.getElementById('logo-anim-speed').value)
+      );
+    });
+  });
 
   // ── OVERLAY FILES ─────────────────────────────────────────────
   setupDropZone('drop-zone-overlay', 'input-overlay', handleOverlayFiles);
@@ -450,6 +494,26 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const file of Array.from(files)) {
       await OverlayManager.addOverlayFromFile(file);
       SR_Utils.showToast(`Overlay "${file.name}" ditambahkan`, 'success');
+    }
+  }
+
+  // ── API KEY MANAGEMENT ─────────────────────────────────────────
+  const keyInput = document.getElementById('groq-api-key');
+  const statusText = document.getElementById('groq-status-text');
+
+  function updateKeyStatus() {
+    const key = localStorage.getItem('sr_groq_key');
+    if (key) {
+      if (keyInput) keyInput.value = key;
+      if (statusText) {
+        statusText.textContent = '✅ API Key tersimpan. Fitur Lirik Otomatis aktif.';
+        statusText.style.color = '#10b981';
+      }
+    } else {
+      if (statusText) {
+        statusText.textContent = '❌ API Key belum disimpan. Fitur Lirik Otomatis tidak aktif.';
+        statusText.style.color = '#ef4444';
+      }
     }
   }
 
@@ -474,32 +538,14 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // ── SUBTITLE / LIRIK (AssemblyAI) ──────────────────────────────
-  const keyInput = document.getElementById('assembly-api-key');
-  const statusText = document.getElementById('assembly-status-text');
-  
-  function updateAssemblyStatus() {
-    const key = keyInput.value.trim() || localStorage.getItem('sr_assembly_key');
-    if (key && key.length > 20) { // AssemblyAI keys are usually 32 chars
-      statusText.textContent = 'API Key aktif. Fitur AI siap digunakan.';
-      statusText.style.color = '#10b981'; // green
-      keyInput.value = key;
-    } else {
-      statusText.textContent = 'API Key belum disimpan atau tidak valid.';
-      statusText.style.color = '#ef4444'; // red
-    }
-  }
-  
   // Init
   if (keyInput) {
-    updateAssemblyStatus();
-    
+    updateKeyStatus();
     keyInput.addEventListener('change', e => {
-      localStorage.setItem('sr_assembly_key', e.target.value.trim());
-      updateAssemblyStatus();
+      localStorage.setItem('sr_groq_key', e.target.value.trim());
+      updateKeyStatus();
     });
   }
-  
   document.getElementById('btn-toggle-key')?.addEventListener('click', () => {
     if (keyInput) keyInput.type = keyInput.type === 'password' ? 'text' : 'password';
   });
@@ -510,22 +556,27 @@ document.addEventListener('DOMContentLoaded', () => {
       SR_Utils.showToast('Import audio terlebih dahulu!', 'warn');
       return;
     }
-    const key = localStorage.getItem('sr_assembly_key');
+    // BUG-H FIX: Validasi menggunakan Groq key, bukan AssemblyAI
+    const key = localStorage.getItem('sr_groq_key') || document.getElementById('groq-api-key')?.value?.trim();
     if (!key || key.length < 20) {
-      SR_Utils.showToast('Masukkan AssemblyAI API Key yang valid!', 'error');
+      SR_Utils.showToast('Masukkan Groq API Key yang valid di tab Pengaturan!', 'error');
       return;
     }
-    SR_Utils.showToast('Menyiapkan audio untuk AssemblyAI...', 'info');
+    SR_Utils.showToast('Menyiapkan audio untuk AssemblyAI (mencampur semua track)...', 'info');
     
-    let activeBuffer = audioBuffers[0]?.buffer;
+    // Gunakan fungsi generateOfflineMix agar semua track audio tergabung dengan timing yang benar
+    const totalDuration = AudioEngine.getTotalDuration();
+    let activeBuffer = await AudioEngine.generateOfflineMix(totalDuration);
+    
     if (!activeBuffer) {
-      SR_Utils.showToast('Buffer audio tidak ditemukan, harap re-import audio.', 'warn');
+      SR_Utils.showToast('Buffer audio gagal disiapkan, harap re-import audio.', 'warn');
       return;
     }
 
     try {
-      const lang = document.getElementById('subtitle-lang').value || 'id'; // default to ID if auto isn't supported easily
-      await SubtitleEngine.transcribeWithAssemblyAI(activeBuffer, lang);
+      const langSelect = document.getElementById('subtitle-lang');
+      const lang = langSelect ? (langSelect.value || 'auto') : 'auto';
+      await SubtitleEngine.transcribeWithGroq(activeBuffer, lang); // BUG-B FIX: transcribeWithAssemblyAI tidak ada
       const readyStatus = document.getElementById('karaoke-ready-status');
       if (readyStatus) readyStatus.style.display = 'block';
     } catch(err) {
@@ -538,20 +589,34 @@ document.addEventListener('DOMContentLoaded', () => {
   function syncSubtitleStyle() {
     if (!window.SubtitleEngine) return;
     SubtitleEngine.updateStyle({
+      font: document.getElementById('sub-font')?.value || 'Inter',
       color: document.getElementById('text-color').value,
       highlightColor: document.getElementById('highlight-color').value,
       strokeColor: document.getElementById('stroke-color').value,
+      boxStyle: document.getElementById('sub-box-style')?.value || 'shadow',
+      transformMode: document.getElementById('sub-transform-mode')?.value || 'normal',
       align: document.querySelector('.pill-group [data-align].active')?.dataset.align || 'center',
       // BUG-011 FIX: dataset.pos_y tidak valid — JS dataset mengonversi data-pos-y ke posY (camelCase)
       posY: document.querySelector('.pill-group [data-pos-y].active')?.dataset.posY || 'bottom',
+      rotation: parseInt(document.getElementById('sub-rotation')?.value || 0),
       highlightMode: document.querySelector('input[name="highlight-mode"]:checked')?.value || 'word',
       active: document.getElementById('lyrics-active').checked
     });
   }
 
   // Attach event listeners to all style inputs
-  ['text-color', 'highlight-color', 'stroke-color'].forEach(id => {
-    document.getElementById(id)?.addEventListener('input', syncSubtitleStyle);
+  ['sub-font', 'text-color', 'highlight-color', 'stroke-color', 'sub-box-style', 'sub-transform-mode', 'sub-rotation'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', (e) => {
+        if (id === 'sub-rotation') {
+          const valEl = document.getElementById('sub-rotation-val');
+          if (valEl) valEl.textContent = e.target.value + '°';
+        }
+        syncSubtitleStyle();
+      });
+      el.addEventListener('change', syncSubtitleStyle);
+    }
   });
   document.getElementById('lyrics-active')?.addEventListener('change', syncSubtitleStyle);
   document.querySelectorAll('#tab-lirik .pill, #tab-lirik input[type="radio"]').forEach(el => {
@@ -628,7 +693,7 @@ document.addEventListener('DOMContentLoaded', () => {
       d = window.AudioEngine.getTotalDuration ? window.AudioEngine.getTotalDuration() : 0;
     }
 
-    if (d > 0 || t > 0 || window._previewVideo || d) {
+    if (d > 0 || t > 0 || window._previewVideo) { // BUG-O FIX: hapus cek 'd' duplikat
       document.getElementById('preview-time').textContent = `${SR_Utils.formatTime(t)} / ${SR_Utils.formatTime(d)}`;
       Timeline.setCurrentTime(t);
       if (window.SubtitleEngine) SubtitleEngine.updateCurrentSubtitle(t);
@@ -667,8 +732,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // ── SETTINGS MODAL ────────────────────────────────────────────
   document.getElementById('btn-settings').addEventListener('click', () => {
     document.getElementById('modal-settings').style.display = 'flex';
-    const settingsKey = document.getElementById('settings-assembly-key');
-    if (settingsKey) settingsKey.value = localStorage.getItem('sr_assembly_key') || '';
+    const settingsKey = document.getElementById('settings-groq-key');
+    if (settingsKey) {
+      settingsKey.value = localStorage.getItem('sr_groq_key') || '';
+    }
   });
   ['btn-close-settings','btn-close-settings2'].forEach(id => {
     document.getElementById(id)?.addEventListener('click', () => {
@@ -676,12 +743,16 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
   document.getElementById('btn-save-settings').addEventListener('click', () => {
-    const keyInput = document.getElementById('settings-assembly-key');
+    const keyInput = document.getElementById('settings-groq-key');
     if (keyInput) {
-      const key = keyInput.value.trim();
-      localStorage.setItem('sr_assembly_key', key);
-      const mainInput = document.getElementById('assembly-api-key');
-      if (mainInput) mainInput.value = key;
+      const val = keyInput.value.trim();
+      if (val) {
+        localStorage.setItem('sr_groq_key', val);
+        SR_Utils.showToast('Groq API Key berhasil disimpan', 'success');
+        const mainInput = document.getElementById('groq-api-key');
+        if (mainInput) mainInput.value = val;
+        updateKeyStatus();
+      }
     }
     document.getElementById('modal-settings').style.display = 'none';
     SR_Utils.showToast('Pengaturan disimpan', 'success');

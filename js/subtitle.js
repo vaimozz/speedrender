@@ -18,7 +18,21 @@ const SubtitleEngine = (() => {
   // ── HELPER: DOWN-SAMPLE AUDIO BUFFER ────────────────────────
   function audioBufferToWavBlob(buffer, targetSampleRate = 16000) {
     return new Promise((resolve) => {
+      // FIX: Groq membatasi upload maksimal 25 MB.
+      // Hitung sample rate optimal agar file WAV (16-bit mono) selalu ≤ 24.5 MB.
+      const maxBytes = 24.5 * 1024 * 1024; // 24.5 MB — margin aman di bawah limit 25 MB
+      const estimatedBytes = buffer.duration * targetSampleRate * 2; // 16-bit = 2 bytes/sample
+      if (estimatedBytes > maxBytes) {
+        const optimalRate = Math.floor(maxBytes / (buffer.duration * 2));
+        targetSampleRate = Math.max(8000, Math.min(optimalRate, 16000));
+        SR_Utils.appendLog(
+          `[Subtitle] Audio ${buffer.duration.toFixed(0)}s terlalu besar di 16kHz — disesuaikan ke ${targetSampleRate} Hz (estimasi ${(buffer.duration * targetSampleRate * 2 / 1024 / 1024).toFixed(1)} MB)`,
+          'warn'
+        );
+      }
+
       const offlineCtx = new OfflineAudioContext(1, Math.ceil(buffer.duration * targetSampleRate), targetSampleRate);
+
       const source = offlineCtx.createBufferSource();
       source.buffer = buffer;
       source.connect(offlineCtx.destination);
@@ -63,11 +77,11 @@ const SubtitleEngine = (() => {
     });
   }
 
-  // ── ASSEMBLYAI TRANSCRIBE ─────────────────────────────────────
-  async function transcribeWithAssemblyAI(audioBuffer, lang = 'id') {
+  // ── GROQ WHISPER TRANSCRIBE ─────────────────────────────────────
+  async function transcribeWithGroq(audioBuffer, lang = 'id') {
     const apiKey = getApiKey();
     if (!apiKey) {
-      SR_Utils.showToast('Masukkan AssemblyAI API Key terlebih dahulu!', 'error');
+      SR_Utils.showToast('Masukkan Groq API Key terlebih dahulu!', 'error');
       return null;
     }
 
@@ -77,107 +91,64 @@ const SubtitleEngine = (() => {
       statusEl.style.color = '#3b82f6';
       statusEl.textContent = '⚙️ Mengompres audio (16kHz)...';
     }
-    SR_Utils.appendLog('[Subtitle] Mengompres audio menjadi 16kHz Mono untuk AssemblyAI...', 'info');
+    SR_Utils.appendLog('[Subtitle] Mengompres audio menjadi 16kHz Mono untuk Groq...', 'info');
 
     try {
       // 1. Compress Audio
       const compressedBlob = await audioBufferToWavBlob(audioBuffer, 16000);
-      SR_Utils.appendLog(`[Subtitle] Audio terkompres: ${(compressedBlob.size / 1024 / 1024).toFixed(2)} MB`, 'info');
+      const file = new File([compressedBlob], 'audio.wav', { type: 'audio/wav' });
+      SR_Utils.appendLog(`[Subtitle] Audio terkompres: ${(file.size / 1024 / 1024).toFixed(2)} MB`, 'info');
 
-      // 2. Upload Audio
-      if (statusEl) statusEl.textContent = '☁️ Mengunggah file audio ke AssemblyAI...';
-      const uploadRes = await fetch('https://api.assemblyai.com/v2/upload', {
+      // 2. Upload and Transcribe
+      if (statusEl) statusEl.textContent = '☁️ Mengirim ke Groq Whisper AI...';
+      
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('model', 'whisper-large-v3');
+      formData.append('response_format', 'verbose_json');
+      if (lang && lang !== 'auto') {
+        formData.append('language', lang);
+      }
+      
+      const startTime = performance.now();
+      const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
         headers: {
-          'Authorization': apiKey
+          'Authorization': `Bearer ${apiKey}`
         },
-        body: compressedBlob
+        body: formData
       });
-      if (!uploadRes.ok) {
-        let errMsg = 'Gagal mengunggah file audio ke AssemblyAI.';
+      
+      if (!res.ok) {
+        let errMsg = 'Gagal transkripsi via Groq.';
         try {
-          const errData = await uploadRes.json();
-          if (errData.error) errMsg += ' Detail: ' + errData.error;
+          const errData = await res.json();
+          if (errData.error?.message) errMsg += ' Detail: ' + errData.error.message;
         } catch(e) {}
         throw new Error(errMsg);
       }
-      const uploadData = await uploadRes.json();
-      const uploadUrl = uploadData.upload_url;
-
-      // 3. Request Transcription
-      if (statusEl) statusEl.textContent = '🧠 Memulai transkripsi teks...';
-      const transcriptBody = { audio_url: uploadUrl };
-      if (lang === 'auto' || !lang) {
-        transcriptBody.language_detection = true;
-      } else {
-        transcriptBody.language_code = lang;
-      }
-
-      const transcriptRes = await fetch('https://api.assemblyai.com/v2/transcript', {
-        method: 'POST',
-        headers: {
-          'Authorization': apiKey,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(transcriptBody)
-      });
-      if (!transcriptRes.ok) throw new Error('Gagal memulai proses transkripsi.');
-      const transcriptData = await transcriptRes.json();
-      const transcriptId = transcriptData.id;
-
-      // 4. Poll until completed
-      let isCompleted = false;
-      let finalData = null;
-      // BUG-017 FIX: Tambah maxRetries untuk mencegah polling infinite jika API hang
-      // 60 percobaan * 3 detik = 3 menit maksimum
-      const MAX_RETRIES = 60;
-      let retries = 0;
-      while (!isCompleted) {
-        if (retries >= MAX_RETRIES) {
-          throw new Error(`Timeout: Transkripsi tidak selesai dalam ${MAX_RETRIES * 3} detik. Coba lagi.`);
-        }
-        retries++;
-        if (statusEl) statusEl.textContent = `⏳ AI sedang memproses... (${retries}/${MAX_RETRIES})`;
-        await new Promise(r => setTimeout(r, 3000)); // wait 3 seconds
-        const pollRes = await fetch(`https://api.assemblyai.com/v2/transcript/${transcriptId}`, {
-          headers: { 'Authorization': apiKey }
-        });
-        const pollData = await pollRes.json();
-        
-        if (pollData.status === 'completed') {
-          isCompleted = true;
-          finalData = pollData;
-        } else if (pollData.status === 'error') {
-          throw new Error('AssemblyAI Error: ' + pollData.error);
-        }
-      }
-
-      // 5. Parse AssemblyAI Words into Segments
-      SR_Utils.appendLog(`[Subtitle] Transkripsi selesai!`, 'success');
-      const words = finalData.words || [];
+      
+      const finalData = await res.json();
+      const durationStr = ((performance.now() - startTime) / 1000).toFixed(1) + 's';
+      SR_Utils.appendLog(`[Subtitle] Transkripsi selesai dalam ${durationStr}!`, 'success');
+      
+      // 3. Parse Segments
+      const rawSegments = finalData.segments || [];
       subtitles = [];
       
-      // Group words into short lines (approx 6 words per line or on punctuation)
-      let currentLine = [];
-      for (let i = 0; i < words.length; i++) {
-        currentLine.push(words[i]);
-        const w = words[i].text;
-        const hasPunctuation = /[.,?!]/.test(w);
-        
-        if (currentLine.length >= 6 || hasPunctuation || i === words.length - 1) {
-          subtitles.push({
-            id: SR_Utils.genId(),
-            start: currentLine[0].start / 1000,
-            end: currentLine[currentLine.length - 1].end / 1000,
-            text: currentLine.map(x => x.text).join(' ')
-          });
-          currentLine = [];
-        }
+      for (const seg of rawSegments) {
+         if (!seg.text.trim()) continue;
+         subtitles.push({
+           id: SR_Utils.genId(),
+           start: seg.start,
+           end: seg.end,
+           text: seg.text.trim()
+         });
       }
 
       if (statusEl) {
         statusEl.style.color = '#10b981';
-        statusEl.textContent = `✅ ${subtitles.length} baris teks berhasil dibuat!`;
+        statusEl.textContent = `✅ ${subtitles.length} baris teks berhasil dibuat! (${durationStr})`;
       }
       SR_Utils.showToast(`${subtitles.length} baris lirik dihasilkan!`, 'success');
 
@@ -188,19 +159,20 @@ const SubtitleEngine = (() => {
     } catch (err) {
       if (statusEl) {
         statusEl.style.color = '#ef4444';
-        statusEl.textContent = `❌ Gagal: ${err.message}`;
+        statusEl.textContent = `❌ Error: ${err.message}`;
       }
+      SR_Utils.showToast('Gagal memproses lirik', 'error');
       SR_Utils.appendLog(`[Subtitle] Error: ${err.message}`, 'error');
-      SR_Utils.showToast('Transkripsi gagal: ' + err.message, 'error');
       return null;
     }
   }
 
+  // BUG-G FIX: Baca Groq API key, bukan AssemblyAI key
   function getApiKey() {
     return (
-      document.getElementById('assembly-api-key')?.value ||
-      document.getElementById('settings-assembly-key')?.value ||
-      localStorage.getItem('sr_assembly_key') || ''
+      document.getElementById('groq-api-key')?.value ||
+      document.getElementById('settings-groq-key')?.value ||
+      localStorage.getItem('sr_groq_key') || ''
     ).trim();
   }
 
@@ -211,17 +183,41 @@ const SubtitleEngine = (() => {
       window.CanvasRenderer?.setCurrentSubtitle({
         text: sub.text,
         size:     subStyle.size   || 36,
+        font:     subStyle.font   || 'Inter',
+        rotation: subStyle.rotation || 0,
         color:    subStyle.color  || '#FFFFFF',
+        strokeColor: subStyle.strokeColor || '#000000',
+        transformMode: subStyle.transformMode || 'normal',
         // FIX LIRIK: subStyle pakai 'boxStyle', tapi drawSubtitle expects 'style'
         style:    subStyle.boxStyle || subStyle.style || 'shadow',
         // FIX LIRIK: subStyle pakai 'position', tapi drawSubtitle expects 'posY'
         posY:     subStyle.posY || subStyle.position || 'bottom',
+        customX:  subStyle.customX,
+        customY:  subStyle.customY,
+        align:    subStyle.align || 'center',
         // FIX LIRIK: default active = true (tampil), bukan false (tersembunyi)
         active:   subStyle.active !== false,
+        allSubs:  subtitles,
+        currentTime: t
       });
     } else {
-
-      window.CanvasRenderer?.setCurrentSubtitle(null);
+      // Jika tidak ada sub yang aktif, tetap kirim data agar efek multi-line scroll jalan
+      window.CanvasRenderer?.setCurrentSubtitle({
+        active: subStyle.active !== false,
+        allSubs: subtitles,
+        currentTime: t,
+        size: subStyle.size || 36,
+        font: subStyle.font || 'Inter',
+        rotation: subStyle.rotation || 0,
+        color: subStyle.color || '#FFFFFF',
+        strokeColor: subStyle.strokeColor || '#000000',
+        transformMode: subStyle.transformMode || 'normal',
+        style: subStyle.boxStyle || subStyle.style || 'shadow',
+        posY: subStyle.posY || subStyle.position || 'bottom',
+        customX: subStyle.customX,
+        customY: subStyle.customY,
+        align: subStyle.align || 'center'
+      });
     }
   }
 
@@ -282,9 +278,13 @@ const SubtitleEngine = (() => {
   // ── STYLE SYNC ────────────────────────────────────────────────
   function syncStyle() {
     subStyle.size = parseInt(document.getElementById('sub-size')?.value || 36);
+    subStyle.font = document.getElementById('sub-font')?.value || 'Inter';
+    subStyle.rotation = parseInt(document.getElementById('sub-rotation')?.value || 0);
     subStyle.color = document.getElementById('sub-color')?.value || '#FFFFFF';
     subStyle.boxStyle = document.getElementById('sub-box-style')?.value || 'shadow';
+    subStyle.transformMode = document.getElementById('sub-transform-mode')?.value || 'normal';
     subStyle.position = document.getElementById('sub-position')?.value || 'bottom';
+    subStyle.align = document.querySelector('.pill-group [data-align].active')?.dataset.align || 'center';
     subStyle.karaoke = document.getElementById('sub-karaoke')?.checked || false;
   }
 
@@ -319,7 +319,7 @@ const SubtitleEngine = (() => {
   }
 
   return {
-    transcribeWithAssemblyAI,
+    transcribeWithGroq,
     updateCurrentSubtitle,
     addManualSubtitle,
     syncStyle,

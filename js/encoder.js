@@ -289,13 +289,9 @@ const Encoder = (() => {
 
         const stream = canvas.captureStream(fps);
 
-        // Add audio tracks if available
-        if (window.AudioEngine && AudioEngine.audioBuffers.length > 0) {
-          const ctx = new AudioContext();
-          const dest = ctx.createMediaStreamDestination();
-          // TODO: connect audio
-          stream.addTrack(dest.stream.getAudioTracks()[0]);
-        }
+        // BUG-F FIX: Sebelumnya membuat AudioContext baru tanpa menghubungkan audio apapun
+        // (ada TODO yang belum selesai), mengakibatkan audio track kosong/silent ditambahkan ke stream.
+        // MediaRecorder fallback = video only. Untuk audio, gunakan WebCodecs (Chrome/Edge 94+).
 
         const mimeType = format === 'webm'
           ? 'video/webm;codecs=vp9'

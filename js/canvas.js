@@ -32,6 +32,10 @@ const CanvasRenderer = (() => {
   let beatOldFilm = 0;
   let beatGrayscale = 0;
   let beatGlowBurst = 0;
+  let beatRain = 0;
+  let beatSmoke = 0;
+  let _rainBase  = 0;  // Persistent base level ketika efek 'rain' aktif (non-zero = selalu terlihat)
+  let _smokeBase = 0;  // Persistent base level ketika efek 'smoke' aktif
 
   let logoEnabled = false;
   let logoBeatReactive = true;
@@ -50,6 +54,7 @@ const CanvasRenderer = (() => {
   let spectrumEnabled = false;
   let spectrumStyle = 'bars';
   let spectrumColor = '#7C3AED';
+  let spectrumColor2 = '#2563EB';  // BUG-A FIX: warna gradient kedua (sebelumnya tidak dideklarasikan → ReferenceError)
   let spectrumPosition = 'bottom';
   let spectrumHeight = 0.35;   // fraction of canvas height
   let spectrumOpacity = 0.80;  // 0-1
@@ -64,6 +69,16 @@ const CanvasRenderer = (() => {
   let dragStartY = 0;
   let initialRect = null;
   let hoverState = null;
+  let hoverTargetId = null;
+
+  // Logo & Overlay Interaction State
+  let isDraggingLogo = false;
+  let isResizingLogo = false;
+  let isDraggingOverlay = null; // ID
+  let isResizingOverlay = null; // ID
+  let resizeHandleItem = null;
+  let initialLogoConfig = null;
+  let initialOverlayConfig = null;
 
   // Particle system
   let particlesEnabled = false;
@@ -116,9 +131,67 @@ const CanvasRenderer = (() => {
     return {x:0, y:0, w:0, h:0};
   }
 
-  function hitTest(x, y) {
-    if (!spectrumEnabled || window.Encoder?.isEncoding) return null;
-    const rect = getSpectrumPixelRect();
+  // --- INTERACTION STATE ---
+  let isDraggingSubtitle = false;
+  let isResizingSubtitle = false;
+  let initialSubtitleX = 0.5;
+  let initialSubtitleY = 0.8;
+  let initialSubtitleSize = 36;
+  let hoverTarget = null;
+
+  function getSubtitlePixelRect() {
+    if (!currentSubtitle || currentSubtitle.active === false) return null;
+    const sub = currentSubtitle;
+    const text = sub.activeSub?.text || sub.text || "Teks Lirik Preview";
+    if (!text && (!sub.allSubs || sub.allSubs.length === 0)) return null;
+    
+    const fontSize = sub.size || 36;
+    let baseX = canvas.width / 2;
+    let alignVal = sub.align || 'center';
+    let padX = fontSize * 1.5;
+    if (alignVal === 'left') baseX = padX;
+    if (alignVal === 'right') baseX = canvas.width - padX;
+
+    let baseY = canvas.height - fontSize;
+    if (sub.posY === 'top') baseY = fontSize * 2;
+    if (sub.posY === 'middle') baseY = canvas.height / 2;
+    
+    if (sub.posY === 'custom') {
+       if (sub.customX !== undefined) baseX = sub.customX * canvas.width;
+       if (sub.customY !== undefined) baseY = sub.customY * canvas.height;
+    }
+
+    ctx.save();
+    const fontName = sub.font || 'Inter';
+    ctx.font = `bold ${fontSize}px "${fontName}", sans-serif`;
+    const metrics = ctx.measureText(text || "Sample");
+    ctx.restore();
+    
+    let rectX = baseX;
+    if (alignVal === 'center') rectX = baseX - metrics.width/2;
+    if (alignVal === 'right') rectX = baseX - metrics.width;
+    
+    const pad = fontSize * 0.3;
+    let h = fontSize + pad * 2;
+    let y = baseY - fontSize - pad;
+    if (sub.transformMode && sub.transformMode !== 'normal') {
+       h = fontSize * 4; 
+       y = baseY - fontSize * 2;
+    }
+    
+    return {
+      x: rectX,
+      y: y,
+      w: metrics.width,
+      h: h,
+      baseX: baseX,
+      baseY: baseY,
+      rotation: sub.rotation || 0
+    };
+  }
+
+  function getHitAction(rect, x, y) {
+    if (!rect) return null;
     const handleSize = 20; 
     
     const isLeft = Math.abs(x - rect.x) < handleSize;
@@ -141,33 +214,149 @@ const CanvasRenderer = (() => {
     return null;
   }
 
+  function hitTestSubtitle(sRect, px, py) {
+    const rot = sRect.rotation * Math.PI / 180;
+    const dx = px - sRect.baseX;
+    const dy = py - sRect.baseY;
+    const lx = dx * Math.cos(-rot) - dy * Math.sin(-rot);
+    const ly = dx * Math.sin(-rot) + dy * Math.cos(-rot);
+    
+    const bx = sRect.x - sRect.baseX;
+    const by = sRect.y - sRect.baseY;
+    const bw = sRect.w;
+    const bh = sRect.h;
+
+    // Cek handles
+    const hS = 20; // Hitbox handle
+    if (lx >= bx - hS/2 && lx <= bx + hS/2 && ly >= by - hS/2 && ly <= by + hS/2) return { hit: true, action: 'nw', target: 'subtitle' };
+    if (lx >= bx + bw - hS/2 && lx <= bx + bw + hS/2 && ly >= by - hS/2 && ly <= by + hS/2) return { hit: true, action: 'ne', target: 'subtitle' };
+    if (lx >= bx - hS/2 && lx <= bx + hS/2 && ly >= by + bh - hS/2 && ly <= by + bh + hS/2) return { hit: true, action: 'sw', target: 'subtitle' };
+    if (lx >= bx + bw - hS/2 && lx <= bx + bw + hS/2 && ly >= by + bh - hS/2 && ly <= by + bh + hS/2) return { hit: true, action: 'se', target: 'subtitle' };
+
+    // Middle handles
+    if (lx >= bx - hS/2 && lx <= bx + hS/2 && ly >= by + bh/2 - hS/2 && ly <= by + bh/2 + hS/2) return { hit: true, action: 'w', target: 'subtitle' };
+    if (lx >= bx + bw - hS/2 && lx <= bx + bw + hS/2 && ly >= by + bh/2 - hS/2 && ly <= by + bh/2 + hS/2) return { hit: true, action: 'e', target: 'subtitle' };
+
+    // Body
+    if (lx >= bx && lx <= bx + bw && ly >= by && ly <= by + bh) {
+      return { hit: true, action: 'move', target: 'subtitle' };
+    }
+    return null;
+  }
+
+  function hitTest(x, y) {
+    // 1. Try Subtitle
+    const sRect = getSubtitlePixelRect();
+    if (sRect) {
+      const res = hitTestSubtitle(sRect, x, y);
+      if (res) return { target: 'subtitle', action: res.action };
+    }
+    
+    // 2. Try Overlays (from top to bottom)
+    if (overlays && overlays.length > 0 && !window.Encoder?.isEncoding) {
+      for (let i = overlays.length - 1; i >= 0; i--) {
+        const ov = overlays[i];
+        if (!ov.visible) continue;
+        const rect = { x: ov.x * canvas.width, y: ov.y * canvas.height, w: ov.width * canvas.width, h: ov.height * canvas.height };
+        const specAction = getHitAction(rect, x, y);
+        if (specAction) return { target: 'overlay', action: specAction, id: ov.id };
+      }
+    }
+
+    // 3. Try Logo
+    if (logoEnabled && logoItem && !window.Encoder?.isEncoding) {
+      const baseSize = logoItem.size || 120;
+      let lx, ly;
+      if (logoItem.position === 'custom') {
+        lx = (logoItem.customX || 0) * canvas.width;
+        ly = (logoItem.customY || 0) * canvas.height;
+      } else {
+        [lx, ly] = SR_Utils.resolvePosition(logoItem.position || 'br', canvas.width, canvas.height, baseSize, baseSize);
+      }
+      const rect = { x: lx, y: ly, w: baseSize, h: baseSize };
+      const specAction = getHitAction(rect, x, y);
+      if (specAction) return { target: 'logo', action: specAction };
+    }
+
+    // 4. Try Spectrum
+    if (spectrumEnabled && !window.Encoder?.isEncoding) {
+      const specAction = getHitAction(getSpectrumPixelRect(), x, y);
+      if (specAction) return { target: 'spectrum', action: specAction };
+    }
+    return null;
+  }
+
   function onPointerDown(e) {
     const pos = getCanvasPos(e);
     const hit = hitTest(pos.x, pos.y);
     if (hit) {
-      if (spectrumPosition !== 'custom') {
-        const pxRect = getSpectrumPixelRect();
-        spectrumRect = {
-          x: pxRect.x / canvas.width,
-          y: pxRect.y / canvas.height,
-          w: pxRect.w / canvas.width,
-          h: pxRect.h / canvas.height
-        };
-        spectrumPosition = 'custom';
-        
-        // Let app know if possible
-        if (window.app && window.app.setCustomSpectrumUI) window.app.setCustomSpectrumUI();
-      }
-      
       dragStartX = pos.x;
       dragStartY = pos.y;
-      initialRect = { ...spectrumRect };
-      
-      if (hit === 'move') {
-        isDraggingSpectrum = true;
-      } else {
-        isResizingSpectrum = true;
-        resizeHandle = hit;
+
+      if (hit.target === 'spectrum') {
+        if (spectrumPosition !== 'custom') {
+          const pxRect = getSpectrumPixelRect();
+          spectrumRect = {
+            x: pxRect.x / canvas.width,
+            y: pxRect.y / canvas.height,
+            w: pxRect.w / canvas.width,
+            h: pxRect.h / canvas.height
+          };
+          spectrumPosition = 'custom';
+          if (window.app && window.app.setCustomSpectrumUI) window.app.setCustomSpectrumUI();
+        }
+        initialRect = { ...spectrumRect };
+        if (hit.action === 'move') isDraggingSpectrum = true;
+        else { isResizingSpectrum = true; resizeHandle = hit.action; }
+      } 
+      else if (hit.target === 'subtitle') {
+        const subRect = getSubtitlePixelRect();
+        initialSubtitleX = subRect.baseX / canvas.width;
+        initialSubtitleY = subRect.baseY / canvas.height;
+        initialSubtitleSize = currentSubtitle?.size || 36;
+        
+        if (hit.action === 'move') {
+          isDraggingSubtitle = true;
+          if (window.SubtitleEngine) {
+            window.SubtitleEngine.updateStyle({ 
+              posY: 'custom', 
+              position: 'custom',
+              customX: initialSubtitleX,
+              customY: initialSubtitleY
+            });
+          }
+        } else {
+          isResizingSubtitle = true;
+          resizeHandle = hit.action;
+          if (window.SubtitleEngine) {
+            window.SubtitleEngine.updateStyle({ 
+              posY: 'custom', 
+              position: 'custom',
+              customX: initialSubtitleX,
+              customY: initialSubtitleY
+            });
+          }
+        }
+      }
+      else if (hit.target === 'overlay') {
+        isDraggingOverlay = hit.action === 'move' ? hit.id : null;
+        isResizingOverlay = hit.action !== 'move' ? hit.id : null;
+        if (hit.action !== 'move') resizeHandleItem = hit.action;
+        const ov = overlays.find(o => o.id === hit.id);
+        if (ov) initialOverlayConfig = { x: ov.x, y: ov.y, w: ov.width, h: ov.height };
+      }
+      else if (hit.target === 'logo') {
+        if (logoItem.position !== 'custom') {
+          const baseSize = logoItem.size || 120;
+          const [lx, ly] = SR_Utils.resolvePosition(logoItem.position || 'br', canvas.width, canvas.height, baseSize, baseSize);
+          logoItem.customX = lx / canvas.width;
+          logoItem.customY = ly / canvas.height;
+          logoItem.position = 'custom';
+          if (window.app && window.app.setCustomLogoUI) window.app.setCustomLogoUI();
+        }
+        initialLogoConfig = { x: logoItem.customX, y: logoItem.customY, size: logoItem.size || 120 };
+        if (hit.action === 'move') isDraggingLogo = true;
+        else { isResizingLogo = true; resizeHandleItem = hit.action; }
       }
       e.preventDefault();
     }
@@ -176,8 +365,11 @@ const CanvasRenderer = (() => {
   function onPointerMove(e) {
     const pos = getCanvasPos(e);
     
-    if (!isDraggingSpectrum && !isResizingSpectrum) {
-      hoverState = hitTest(pos.x, pos.y);
+    if (!isDraggingSpectrum && !isResizingSpectrum && !isDraggingSubtitle && !isResizingSubtitle && !isDraggingLogo && !isResizingLogo && !isDraggingOverlay && !isResizingOverlay) {
+      const hit = hitTest(pos.x, pos.y);
+      hoverState = hit ? hit.action : null;
+      hoverTarget = hit ? hit.target : null;
+      hoverTargetId = hit ? hit.id : null;
       if (hoverState === 'move') canvas.style.cursor = 'move';
       else if (hoverState === 'nw' || hoverState === 'se') canvas.style.cursor = 'nwse-resize';
       else if (hoverState === 'ne' || hoverState === 'sw') canvas.style.cursor = 'nesw-resize';
@@ -195,18 +387,70 @@ const CanvasRenderer = (() => {
       spectrumRect.y = initialRect.y + dy;
     } else if (isResizingSpectrum) {
       if (resizeHandle.includes('e')) spectrumRect.w = initialRect.w + dx;
-      if (resizeHandle.includes('w')) {
-        spectrumRect.x = initialRect.x + dx;
-        spectrumRect.w = initialRect.w - dx;
-      }
+      if (resizeHandle.includes('w')) { spectrumRect.x = initialRect.x + dx; spectrumRect.w = initialRect.w - dx; }
       if (resizeHandle.includes('s')) spectrumRect.h = initialRect.h + dy;
-      if (resizeHandle.includes('n')) {
-        spectrumRect.y = initialRect.y + dy;
-        spectrumRect.h = initialRect.h - dy;
-      }
-      
+      if (resizeHandle.includes('n')) { spectrumRect.y = initialRect.y + dy; spectrumRect.h = initialRect.h - dy; }
       if (spectrumRect.w < 0.05) { spectrumRect.x -= (0.05 - spectrumRect.w); spectrumRect.w = 0.05; }
       if (spectrumRect.h < 0.05) { spectrumRect.y -= (0.05 - spectrumRect.h); spectrumRect.h = 0.05; }
+    } else if (isDraggingSubtitle) {
+      if (window.SubtitleEngine) {
+        window.SubtitleEngine.updateStyle({ 
+          customX: Math.max(0, Math.min(1, initialSubtitleX + dx)), 
+          customY: Math.max(0, Math.min(1, initialSubtitleY + dy))
+        });
+      }
+    } else if (isResizingSubtitle) {
+      let sizeDelta = 0;
+      if (resizeHandle.includes('e')) sizeDelta += dx;
+      if (resizeHandle.includes('w')) sizeDelta -= dx;
+      if (resizeHandle.includes('s')) sizeDelta += dy;
+      if (resizeHandle.includes('n')) sizeDelta -= dy;
+      
+      let newSize = Math.max(10, Math.min(200, initialSubtitleSize + (sizeDelta * canvas.width * 0.4)));
+      if (window.SubtitleEngine) {
+        window.SubtitleEngine.updateStyle({ size: newSize });
+        const sizeSlider = document.getElementById('sub-size');
+        if (sizeSlider) {
+          sizeSlider.value = newSize;
+          const sizeVal = document.getElementById('sub-size-val');
+          if (sizeVal) sizeVal.textContent = Math.round(newSize) + 'px';
+        }
+      }
+    } else if (isDraggingOverlay) {
+      const ov = overlays.find(o => o.id === isDraggingOverlay);
+      if (ov) {
+        ov.x = initialOverlayConfig.x + dx;
+        ov.y = initialOverlayConfig.y + dy;
+      }
+    } else if (isResizingOverlay) {
+      const ov = overlays.find(o => o.id === isResizingOverlay);
+      if (ov) {
+        if (resizeHandleItem.includes('e')) ov.width = initialOverlayConfig.w + dx;
+        if (resizeHandleItem.includes('w')) { ov.x = initialOverlayConfig.x + dx; ov.width = initialOverlayConfig.w - dx; }
+        if (resizeHandleItem.includes('s')) ov.height = initialOverlayConfig.h + dy;
+        if (resizeHandleItem.includes('n')) { ov.y = initialOverlayConfig.y + dy; ov.height = initialOverlayConfig.h - dy; }
+        if (ov.width < 0.05) { ov.x -= (0.05 - ov.width); ov.width = 0.05; }
+        if (ov.height < 0.05) { ov.y -= (0.05 - ov.height); ov.height = 0.05; }
+      }
+    } else if (isDraggingLogo) {
+      logoItem.customX = initialLogoConfig.x + dx;
+      logoItem.customY = initialLogoConfig.y + dy;
+    } else if (isResizingLogo) {
+      let sizeDelta = 0;
+      if (resizeHandleItem.includes('e')) sizeDelta += dx;
+      if (resizeHandleItem.includes('w')) sizeDelta -= dx;
+      if (resizeHandleItem.includes('s')) sizeDelta += dy;
+      if (resizeHandleItem.includes('n')) sizeDelta -= dy;
+      
+      const newSize = Math.max(20, Math.min(800, initialLogoConfig.size + (sizeDelta * canvas.width * 0.5)));
+      logoItem.size = newSize;
+      
+      const sizeSlider = document.getElementById('logo-size');
+      if (sizeSlider) {
+         sizeSlider.value = newSize;
+         const val = document.getElementById('logo-size-val');
+         if (val) val.textContent = Math.round(newSize) + 'px';
+      }
     }
     e.preventDefault();
   }
@@ -214,6 +458,12 @@ const CanvasRenderer = (() => {
   function onPointerUp(e) {
     isDraggingSpectrum = false;
     isResizingSpectrum = false;
+    isDraggingSubtitle = false;
+    isResizingSubtitle = false;
+    isDraggingLogo = false;
+    isResizingLogo = false;
+    isDraggingOverlay = null;
+    isResizingOverlay = null;
   }
 
   function setupInteractions() {
@@ -230,9 +480,8 @@ const CanvasRenderer = (() => {
     outputHeight = h;
     canvas.width = w;
     canvas.height = h;
-    // Maintain aspect ratio in CSS
     const maxW = canvas.parentElement?.clientWidth || w;
-    const maxH = canvas.parentElement?.clientHeight - 60 || h;
+    const maxH = Math.max(1, (canvas.parentElement?.clientHeight || h) - 60); // BUG-K FIX: maxH tidak bisa negatif
     const scale = Math.min(maxW / w, maxH / h, 1);
     canvas.style.width = (w * scale) + 'px';
     canvas.style.height = (h * scale) + 'px';
@@ -265,6 +514,8 @@ const CanvasRenderer = (() => {
         case 'old-film': beatOldFilm = strength; break;
         case 'grayscale': beatGrayscale = strength; break;
         case 'glow-burst': beatGlowBurst = strength; break;
+        case 'rain':     beatRain = strength; break;
+        case 'smoke':    beatSmoke = strength; break;
       }
     }
 
@@ -300,6 +551,12 @@ const CanvasRenderer = (() => {
       beatColorShift= Math.max(0, beatColorShift - 0.04);
       beatBlurVal   = Math.max(0, beatBlurVal - 0.3);
       beatVignette  = Math.max(0, beatVignette - 0.04);
+      beatInvert    = Math.max(0, beatInvert - 0.08);    // BUG-E FIX: sebelumnya tidak di-decay di preview loop
+      beatChromatic = Math.max(0, beatChromatic - 0.1);  // BUG-E FIX: efek chromatic sebelumnya permanen
+      beatGrayscale = Math.max(0, beatGrayscale - 0.1);
+      beatGlowBurst = Math.max(0, beatGlowBurst - 0.15);
+      beatRain      = Math.max(_rainBase,  beatRain  - 0.05);
+      beatSmoke     = Math.max(_smokeBase, beatSmoke - 0.02);
       logoScale     = SR_Utils.lerp(logoScale, 1.0, 0.14);
       logoGlow      = Math.max(0, logoGlow - 1.5);
 
@@ -339,6 +596,8 @@ const CanvasRenderer = (() => {
         beatOldFilm   = Math.max(0, beatOldFilm - 0.05);
         beatGrayscale = Math.max(0, beatGrayscale - 0.1);
         beatGlowBurst = Math.max(0, beatGlowBurst - 0.15);
+        beatRain      = Math.max(_rainBase,  beatRain  - 0.05);
+        beatSmoke     = Math.max(_smokeBase, beatSmoke - 0.02);
         logoScale     = SR_Utils.lerp(logoScale, 1.0, 0.14);
         logoGlow      = Math.max(0, logoGlow - 1.5);
         updateParticles();
@@ -420,6 +679,62 @@ const CanvasRenderer = (() => {
       drawEmptyBg(W, H);
     }
 
+    // Rain and Smoke Effects
+    if (beatSmoke > 0) {
+      ctx.save();
+      const tSec = (t || (performance.now() / 1000));
+      const smokeIntensity = Math.max(_smokeBase, beatSmoke);
+      const puffs    = Math.round(5 + smokeIntensity * 8);
+      const baseAlpha= 0.04 + smokeIntensity * 0.18;
+      const blurPx   = Math.round(22 + smokeIntensity * 38);
+
+      ctx.filter = `blur(${blurPx}px)`;
+      for (let i = 0; i < puffs; i++) {
+        // Gerak naik perlahan + ayunan lambat
+        const driftY = ((i * 0.19 + tSec * (0.03 + i * 0.005)) % 1);
+        const normY  = driftY < 0 ? driftY + 1 : driftY;
+        const sx = ((i * 0.18 + 0.05 + Math.sin(tSec * 0.07 + i * 1.3) * 0.12) % 1) * W;
+        const sy = (0.25 + normY * 0.8) * H;
+        // Variasi ukuran deterministik (tanpa Math.random)
+        const sizeMult = 0.55 + ((i * 17 + 3) % 10) / 10 * 0.9;
+        const gray = Math.round(175 + smokeIntensity * 75);
+        ctx.globalAlpha = baseAlpha * (0.5 + 0.5 * Math.sin(tSec * 0.25 + i * 0.8));
+        ctx.fillStyle = `rgb(${gray},${gray},${gray})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, W * 0.18 * sizeMult, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (beatRain > 0) {
+      ctx.save();
+      const tSec = (t || (performance.now() / 1000));
+      const rainIntensity = Math.max(_rainBase, beatRain);
+      const rainCount = Math.round(50 + rainIntensity * 120);
+      const rainLen   = 40 + rainIntensity * 70;
+      const rainSpd   = 2.5 + rainIntensity * 3.5;
+      const rainAngle = 18 * Math.PI / 180;  // miring 18° ke kanan
+      const dx = Math.sin(rainAngle) * rainLen;
+      const dy = Math.cos(rainAngle) * rainLen;
+
+      // Latar langit hujan tipis
+      ctx.fillStyle = `rgba(15, 40, 90, ${rainIntensity * 0.14})`;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = `rgba(180, 220, 255, ${0.3 + rainIntensity * 0.55})`;
+      ctx.lineWidth = 0.8 + rainIntensity * 0.9;
+      ctx.beginPath();
+      for (let i = 0; i < rainCount; i++) {
+        const seed = i * 13.71;
+        const rx = ((seed * 0.047 + tSec * rainSpd * 0.05) % 1.2 - 0.1) * W;
+        const ry = ((seed * 0.031 + tSec * rainSpd * 0.4)  % 1) * H;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx + dx, ry + dy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Apply filter overlays
     applyFilterOverlay(W, H);
 
@@ -451,6 +766,28 @@ const CanvasRenderer = (() => {
     // ── Draw overlays (no beat transform) ──
     overlays.forEach(ov => drawOverlayItem(ov, t, W, H));
 
+    // Draw Overlay Bounding Box (Interaction)
+    if ((isDraggingOverlay || isResizingOverlay || (hoverState && hoverTarget === 'overlay')) && !window.Encoder?.isEncoding) {
+      const tgtId = isDraggingOverlay || isResizingOverlay || hoverTargetId;
+      const ov = overlays.find(o => o.id === tgtId);
+      if (ov) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.8)';
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 2;
+        const lx = ov.x * W, ly = ov.y * H, lw = ov.width * W, lh = ov.height * H;
+        ctx.strokeRect(lx, ly, lw, lh);
+        ctx.setLineDash([]);
+        const hS = 10;
+        ctx.fillStyle = '#10b981';
+        ctx.fillRect(lx - hS/2, ly - hS/2, hS, hS);
+        ctx.fillRect(lx + lw - hS/2, ly - hS/2, hS, hS);
+        ctx.fillRect(lx - hS/2, ly + lh - hS/2, hS, hS);
+        ctx.fillRect(lx + lw - hS/2, ly + lh - hS/2, hS, hS);
+        ctx.restore();
+      }
+    }
+
     // ── Spectrum visualizer ──
     if (spectrumEnabled) {
       drawSpectrum(W, H, t);
@@ -461,12 +798,66 @@ const CanvasRenderer = (() => {
 
     // ── Subtitle ──
     if (currentSubtitle) {
-      drawSubtitle(currentSubtitle, W, H);
+      drawSubtitle(currentSubtitle, W, H, t);
+      
+      // Subtitle Interaction Overlay
+      if ((isDraggingSubtitle || isResizingSubtitle || (hoverState && hoverTarget === 'subtitle')) && !window.Encoder?.isEncoding) {
+         const sRect = getSubtitlePixelRect();
+         if (sRect) {
+           ctx.save();
+           ctx.translate(sRect.baseX, sRect.baseY);
+           if (sRect.rotation) ctx.rotate(sRect.rotation * Math.PI / 180);
+           
+           const lx = sRect.x - sRect.baseX;
+           const ly = sRect.y - sRect.baseY;
+
+           ctx.strokeStyle = 'rgba(16, 185, 129, 0.8)'; // emerald green
+           ctx.setLineDash([5, 5]);
+           ctx.lineWidth = 2;
+           ctx.strokeRect(lx, ly, sRect.w, sRect.h);
+           ctx.setLineDash([]);
+           const hS = 10;
+           ctx.fillStyle = '#10b981';
+           ctx.fillRect(lx - hS/2, ly - hS/2, hS, hS); 
+           ctx.fillRect(lx + sRect.w - hS/2, ly - hS/2, hS, hS); 
+           ctx.fillRect(lx - hS/2, ly + sRect.h - hS/2, hS, hS); 
+           ctx.fillRect(lx + sRect.w - hS/2, ly + sRect.h - hS/2, hS, hS); 
+           
+           ctx.fillRect(lx - hS/2, ly + sRect.h/2 - hS/2, hS, hS);
+           ctx.fillRect(lx + sRect.w - hS/2, ly + sRect.h/2 - hS/2, hS, hS);
+           ctx.restore();
+         }
+      }
     }
 
     // ── Logo / Watermark ──
     if (logoEnabled && logoItem) {
-      drawLogo(W, H);
+      drawLogo(W, H, t);
+
+      // Draw Logo Bounding Box (Interaction)
+      if ((isDraggingLogo || isResizingLogo || (hoverState && hoverTarget === 'logo')) && !window.Encoder?.isEncoding) {
+         const baseSize = logoItem.size || 120;
+         let lx, ly;
+         if (logoItem.position === 'custom') {
+           lx = (logoItem.customX || 0) * W;
+           ly = (logoItem.customY || 0) * H;
+         } else {
+           [lx, ly] = SR_Utils.resolvePosition(logoItem.position || 'br', W, H, baseSize, baseSize);
+         }
+         ctx.save();
+         ctx.strokeStyle = 'rgba(16, 185, 129, 0.8)';
+         ctx.setLineDash([5, 5]);
+         ctx.lineWidth = 2;
+         ctx.strokeRect(lx, ly, baseSize, baseSize);
+         ctx.setLineDash([]);
+         const hS = 10;
+         ctx.fillStyle = '#10b981';
+         ctx.fillRect(lx - hS/2, ly - hS/2, hS, hS);
+         ctx.fillRect(lx + baseSize - hS/2, ly - hS/2, hS, hS);
+         ctx.fillRect(lx - hS/2, ly + baseSize - hS/2, hS, hS);
+         ctx.fillRect(lx + baseSize - hS/2, ly + baseSize - hS/2, hS, hS);
+         ctx.restore();
+      }
     }
 
     // ── Particles (drawn last, on top) ──
@@ -622,7 +1013,15 @@ const CanvasRenderer = (() => {
 
     ctx.save();
 
-    if ((isDraggingSpectrum || isResizingSpectrum || hoverState) && spectrumEnabled && !window.Encoder?.isEncoding) {
+    // Gradien siap pakai untuk semua gaya spektrum
+    const specGradV = ctx.createLinearGradient(0, sY + sH, 0, sY); // vertikal (bawah→atas)
+    specGradV.addColorStop(0, spectrumColor);
+    specGradV.addColorStop(1, spectrumColor2);
+    const specGradH = ctx.createLinearGradient(sX, 0, sX + sW, 0); // horizontal (kiri→kanan)
+    specGradH.addColorStop(0, spectrumColor);
+    specGradH.addColorStop(1, spectrumColor2);
+
+    if ((isDraggingSpectrum || isResizingSpectrum || (hoverState && hoverTarget === 'spectrum')) && spectrumEnabled && !window.Encoder?.isEncoding) {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
       ctx.setLineDash([5, 5]);
       ctx.lineWidth = 2;
@@ -641,7 +1040,7 @@ const CanvasRenderer = (() => {
       const barW = sW / barCount;
       const grad = ctx.createLinearGradient(0, sY + sH, 0, sY);
       grad.addColorStop(0, spectrumColor);
-      grad.addColorStop(1, '#2563EB');
+      grad.addColorStop(1, spectrumColor2);
       ctx.fillStyle = grad;
 
       for (let i = 0; i < barCount; i++) {
@@ -659,8 +1058,11 @@ const CanvasRenderer = (() => {
       ctx.shadowBlur = 0;
 
     } else if (spectrumStyle === 'wave') {
+      const gradW = ctx.createLinearGradient(sX, 0, sX + sW, 0);
+      gradW.addColorStop(0, spectrumColor);
+      gradW.addColorStop(1, spectrumColor2);
       ctx.beginPath();
-      ctx.strokeStyle = spectrumColor;
+      ctx.strokeStyle = gradW;
       ctx.lineWidth = 3;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 14; ctx.shadowColor = spectrumColor; }
@@ -677,7 +1079,10 @@ const CanvasRenderer = (() => {
     } else if (spectrumStyle === 'circle') {
       const cx = sX + sW/2, cy = sY + sH/2;
       const baseR = Math.min(sW, sH) * 0.2;
-      ctx.strokeStyle = spectrumColor;
+      const gradR = ctx.createRadialGradient(cx, cy, baseR, cx, cy, baseR + sH*0.4);
+      gradR.addColorStop(0, spectrumColor);
+      gradR.addColorStop(1, spectrumColor2);
+      ctx.strokeStyle = gradR;
       ctx.lineWidth = 2;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 16; ctx.shadowColor = spectrumColor; }
@@ -699,7 +1104,7 @@ const CanvasRenderer = (() => {
       
       const grad = ctx.createLinearGradient(0, sY, 0, sY + sH);
       grad.addColorStop(0, spectrumColor);
-      grad.addColorStop(0.5, '#2563EB');
+      grad.addColorStop(0.5, spectrumColor2);
       grad.addColorStop(1, spectrumColor);
       ctx.fillStyle = grad;
       ctx.globalAlpha = alpha;
@@ -715,7 +1120,7 @@ const CanvasRenderer = (() => {
     } else if (spectrumStyle === 'dots') {
       const dotRadius = Math.max(2, (sW / barCount) * 0.4);
       const gap = sW / barCount;
-      ctx.fillStyle = spectrumColor;
+      ctx.fillStyle = specGradV;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
       
@@ -731,7 +1136,7 @@ const CanvasRenderer = (() => {
 
     } else if (spectrumStyle === 'lines') {
       const gap = sW / barCount;
-      ctx.strokeStyle = spectrumColor;
+      ctx.strokeStyle = specGradV;
       ctx.lineWidth = Math.max(1, gap * 0.3);
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
@@ -749,19 +1154,23 @@ const CanvasRenderer = (() => {
       ctx.shadowBlur = 0;
       
     } else if (spectrumStyle === 'double-wave') {
-      ctx.beginPath();
-      ctx.strokeStyle = spectrumColor;
+      const sliceW = sW / data.length;
       ctx.lineWidth = 2;
       ctx.globalAlpha = alpha;
+      // Wave 1 (atas): warna 1
+      ctx.beginPath();
+      ctx.strokeStyle = spectrumColor;
       if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
-      const sliceW = sW / data.length;
       for (let i = 0; i < data.length; i++) {
         const amp = (data[i] / 255) * (sH / 2);
         const y = sY + sH/2 - amp;
         if (i === 0) ctx.moveTo(sX, y); else ctx.lineTo(sX + i * sliceW, y);
       }
       ctx.stroke();
+      // Wave 2 (bawah): warna 2
       ctx.beginPath();
+      ctx.strokeStyle = spectrumColor2;
+      if (spectrumGlow) ctx.shadowColor = spectrumColor2;
       for (let i = 0; i < data.length; i++) {
         const amp = (data[i] / 255) * (sH / 2);
         const y = sY + sH/2 + amp;
@@ -775,7 +1184,7 @@ const CanvasRenderer = (() => {
       const barW = sW / barCount;
       const blockH = Math.max(2, sH / 10);
       const gap = Math.max(1, blockH * 0.2);
-      ctx.fillStyle = spectrumColor;
+      ctx.fillStyle = specGradV;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 6; ctx.shadowColor = spectrumColor; }
       
@@ -792,7 +1201,7 @@ const CanvasRenderer = (() => {
 
     } else if (spectrumStyle === 'hollow-bars') {
       const barW = sW / barCount;
-      ctx.strokeStyle = spectrumColor;
+      ctx.strokeStyle = specGradV;
       ctx.lineWidth = 2;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 6; ctx.shadowColor = spectrumColor; }
@@ -808,7 +1217,7 @@ const CanvasRenderer = (() => {
 
     } else if (spectrumStyle === 'dash') {
       const barW = sW / barCount;
-      ctx.fillStyle = spectrumColor;
+      ctx.fillStyle = specGradV;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
       
@@ -824,7 +1233,7 @@ const CanvasRenderer = (() => {
     } else if (spectrumStyle === 'radial-bars') {
       const cx = sX + sW/2, cy = sY + sH/2;
       const baseR = Math.min(sW, sH) * 0.15;
-      ctx.strokeStyle = spectrumColor;
+      ctx.strokeStyle = specGradV;
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.globalAlpha = alpha;
@@ -851,7 +1260,7 @@ const CanvasRenderer = (() => {
       
       const r = Math.min(sW, sH) * 0.1 + (avg * Math.min(sW, sH) * 0.3);
       
-      ctx.fillStyle = spectrumColor;
+      ctx.fillStyle = specGradV;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 30; ctx.shadowColor = spectrumColor; }
       
@@ -864,7 +1273,7 @@ const CanvasRenderer = (() => {
 
     } else if (spectrumStyle === 'curves') {
       ctx.beginPath();
-      ctx.strokeStyle = spectrumColor;
+      ctx.strokeStyle = specGradH;
       ctx.lineWidth = 3;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 14; ctx.shadowColor = spectrumColor; }
@@ -897,7 +1306,7 @@ const CanvasRenderer = (() => {
       const outerR = Math.min(sW, sH) * 0.2 + (avg * Math.min(sW, sH) * 0.3);
       const innerR = outerR * 0.4;
       
-      ctx.strokeStyle = spectrumColor;
+      ctx.strokeStyle = specGradV;
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.globalAlpha = alpha;
@@ -919,7 +1328,7 @@ const CanvasRenderer = (() => {
 
     } else if (spectrumStyle === 'double-dash') {
       const barW = sW / barCount;
-      ctx.fillStyle = spectrumColor;
+      ctx.fillStyle = specGradV;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
       
@@ -935,7 +1344,7 @@ const CanvasRenderer = (() => {
 
     } else if (spectrumStyle === 'steps') {
       ctx.beginPath();
-      ctx.strokeStyle = spectrumColor;
+      ctx.strokeStyle = specGradH;
       ctx.lineWidth = 3;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
@@ -1032,52 +1441,213 @@ const CanvasRenderer = (() => {
   }
 
   // ── SUBTITLE ─────────────────────────────────────────────────
-  function drawSubtitle(sub, W, H) {
-    if (sub.active === false) return;
-    const { text, style, size, color, position, posY } = sub;
+  function drawSubtitle(subPayload, W, H) {
+    if (subPayload.active === false) return;
+    // Dukung format lama (sub tunggal) atau payload baru (multi-baris)
+    const text = subPayload.activeSub?.text || subPayload.text;
+    const currentSubsList = subPayload.allSubs || (text ? [subPayload] : []);
+    
+    if (currentSubsList.length === 0) return;
+    
+    const { style, size, color, strokeColor, transformMode, posY, align, currentTime } = subPayload;
     const fontSize = size || 36;
-    ctx.save();
-    ctx.font = `bold ${fontSize}px Inter, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-
-    const metrics = ctx.measureText(text);
-    const pad = fontSize * 0.3;
-    const x = W / 2;
-    let y = H - fontSize; // default bottom
-    if (posY === 'top') y = fontSize * 2;
-    if (posY === 'middle') y = H / 2;
-
-    if (style === 'box' || style === 'box-blur') {
-      ctx.fillStyle = style === 'box-blur' ? 'rgba(0,0,0,0.65)' : 'rgba(0,0,0,0.82)';
-      ctx.fillRect(x - metrics.width/2 - pad, y - fontSize - pad/2, metrics.width + pad*2, fontSize + pad);
-    }
-    if (style === 'shadow' || style === 'outline' || style === 'box' || style === 'box-blur') {
-      ctx.shadowBlur = style === 'outline' ? 0 : 10;
-      ctx.shadowColor = 'black';
-      if (style === 'outline') {
-        ctx.strokeStyle = 'black';
-        ctx.lineWidth = fontSize * 0.08;
-        ctx.strokeText(text, x, y);
+    
+    // Cari index lirik yang sedang aktif (atau baru saja selesai)
+    let activeIdx = currentSubsList.findIndex(s => currentTime >= s.start && currentTime <= s.end);
+    if (activeIdx === -1 && currentSubsList.length > 0) {
+      if (transformMode === 'normal') {
+        if (text) activeIdx = currentSubsList.indexOf(subPayload); // fallback old
+        else return; // tidak ada lirik aktif di mode normal
+      } else {
+        activeIdx = currentSubsList.findIndex(s => s.start > currentTime) - 1;
+        if (activeIdx < 0 && currentTime < currentSubsList[0].start) activeIdx = 0;
+        else if (activeIdx < 0 || activeIdx >= currentSubsList.length) activeIdx = currentSubsList.length - 1;
       }
     }
-    ctx.fillStyle = color || 'white';
-    ctx.fillText(text, x, y);
-    ctx.shadowBlur = 0;
+    if (activeIdx === -1) activeIdx = 0;
+    
+    ctx.save();
+
+    // 1. Base X berdasarkan alignment (Titik tumpu / Pivot X)
+    let baseX = W / 2;
+    let alignVal = align || 'center';
+    let padX = fontSize * 1.5;
+    if (alignVal === 'left') baseX = padX;
+    if (alignVal === 'right') baseX = W - padX;
+
+    // 2. Base Y berdasarkan posY (Titik tumpu / Pivot Y)
+    let baseY = H - fontSize; // default bottom
+    if (posY === 'top') baseY = fontSize * 2;
+    if (posY === 'middle') baseY = H / 2;
+
+    if (posY === 'custom') {
+       if (subPayload.customX !== undefined) baseX = subPayload.customX * W;
+       if (subPayload.customY !== undefined) baseY = subPayload.customY * H;
+    }
+
+    const isScrolling = transformMode !== 'normal';
+
+    // 3. Setup Transformasi Origin
+    ctx.translate(baseX, baseY);
+    if (subPayload.rotation) {
+      ctx.rotate((subPayload.rotation * Math.PI) / 180);
+    }
+    
+    if (isScrolling) {
+      if (transformMode === 'tilt-left') {
+        ctx.rotate(-10 * Math.PI / 180);
+        ctx.transform(1, -0.2, 0, 1, 0, 0); // shear
+      } else if (transformMode === 'tilt-right') {
+        ctx.rotate(10 * Math.PI / 180);
+        ctx.transform(1, 0.2, 0, 1, 0, 0);
+      } else if (transformMode === 'scroll-up') {
+        ctx.transform(1, 0, 0, 1.2, 0, 0); 
+      }
+    }
+
+    const fontName = subPayload.font || 'Inter';
+    ctx.font = `bold ${fontSize}px "${fontName}", sans-serif`;
+    ctx.textAlign = alignVal;
+    ctx.textBaseline = 'bottom';
+    const pad = fontSize * 0.3;
+
+    // Helper untuk menggambar 1 baris
+    function renderLine(lineText, offsetY, alpha) {
+      ctx.globalAlpha = alpha;
+      let localX = 0; // relatif ke baseX
+      let localY = offsetY; // relatif ke baseY
+      
+      const metrics = ctx.measureText(lineText);
+      let rectX = localX;
+      if (alignVal === 'center') rectX = localX - metrics.width/2;
+      if (alignVal === 'right') rectX = localX - metrics.width;
+      
+      if (style === 'box' || style === 'box-blur') {
+        ctx.fillStyle = style === 'box-blur' ? `rgba(0,0,0,${0.65 * alpha})` : `rgba(0,0,0,${0.82 * alpha})`;
+        ctx.fillRect(rectX - pad, localY - fontSize - pad/2, metrics.width + pad*2, fontSize + pad);
+      }
+      if (style === 'shadow' || style === 'outline' || style === 'box' || style === 'box-blur') {
+        ctx.shadowBlur = style === 'outline' ? 0 : 10;
+        ctx.shadowColor = `rgba(0,0,0,${alpha})`;
+        if (style === 'outline') {
+          ctx.strokeStyle = strokeColor || 'black';
+          ctx.lineWidth = fontSize * 0.08;
+          ctx.strokeText(lineText, localX, localY);
+        }
+      } else if (style === '3d') {
+        const depth = Math.max(3, Math.floor(fontSize * 0.12));
+        const sColor = strokeColor || '#000000';
+        ctx.fillStyle = sColor;
+        for (let i = depth; i > 0; i--) {
+          ctx.fillText(lineText, localX - i, localY + i);
+        }
+        ctx.strokeStyle = sColor;
+        ctx.lineWidth = fontSize * 0.04;
+        ctx.strokeText(lineText, localX, localY);
+      }
+      ctx.fillStyle = color || 'white';
+      ctx.fillText(lineText, localX, localY);
+      ctx.shadowBlur = 0;
+    }
+
+    if (!isScrolling) {
+      // NORMAL MODE: 1 baris aktif saja
+      if (text) renderLine(text, 0, 1);
+    } else {
+      // SCROLLING MODE: Multi-baris
+      let currentFractionalIndex = 0;
+      
+      // Kalkulasi index pergerakan halus (fraksional)
+      let idx = currentSubsList.findIndex(s => s.start > currentTime) - 1;
+      if (idx < 0) {
+        // Sebelum lagu dimulai
+        const first = currentSubsList[0];
+        let p = (first && first.start > 0) ? (currentTime / first.start) : 1;
+        currentFractionalIndex = -1 + Math.max(0, Math.min(p, 1));
+      } else {
+        const item = currentSubsList[idx];
+        if (currentTime <= item.end) {
+           // Sedang bernyanyi (maju perlahan dari idx ke idx + 0.5)
+           let p = (currentTime - item.start) / (item.end - item.start);
+           currentFractionalIndex = idx + p * 0.5;
+        } else {
+           // Jeda / gap antar lirik (maju cepat dari idx + 0.5 ke idx + 1)
+           const nextItem = currentSubsList[idx+1];
+           if (nextItem) {
+             let gap = nextItem.start - item.end;
+             let p = (currentTime - item.end) / gap;
+             currentFractionalIndex = idx + 0.5 + p * 0.5;
+           } else {
+             currentFractionalIndex = idx + 0.5; // lagu selesai
+           }
+        }
+      }
+
+      const lineSpacing = fontSize * 1.6;
+
+      // Render 3 baris ke belakang, baris aktif, dan 3 baris ke depan
+      let centerIdx = Math.round(currentFractionalIndex);
+      for (let i = centerIdx - 3; i <= centerIdx + 3; i++) {
+        if (i < 0 || i >= currentSubsList.length) continue;
+        const lineItem = currentSubsList[i];
+        
+        // Posisi Y dinamis
+        let offsetY = (i - currentFractionalIndex) * lineSpacing;
+        
+        // Efek fade-out makin jauh dari tengah makin transparan
+        let dist = Math.abs(offsetY);
+        let alpha = 1 - (dist / (lineSpacing * 2.5));
+        if (alpha < 0) alpha = 0;
+        if (alpha > 1) alpha = 1;
+
+        if (alpha > 0) {
+           renderLine(lineItem.text, offsetY, alpha);
+        }
+      }
+    }
+
     ctx.restore();
   }
 
   // ── LOGO ─────────────────────────────────────────────────────
-  function drawLogo(W, H) {
+  let logoAnimMode = 'none';
+  let logoAnimSpeed = 30;
+
+  function setLogoAnim(mode, speed) {
+    logoAnimMode = mode;
+    logoAnimSpeed = speed;
+  }
+
+  function drawLogo(W, H, t) {
     if (!logoItem?.img) return;
-    const size = (logoItem.size || 120) * logoScale;
-    const [lx, ly] = SR_Utils.resolvePosition(logoItem.position || 'br', W, H, size, size);
+    
+    // Continuous animation calculations
+    let animScale = 1;
+    let animRot = 0;
+    
+    if (logoAnimMode === 'pulse') {
+      const spd = logoAnimSpeed / 20;
+      animScale = 1 + 0.1 * Math.sin(t * spd);
+    } else if (logoAnimMode === 'rotate') {
+      const spd = logoAnimSpeed;
+      animRot = (t * spd) % 360;
+    }
+
+    const baseSize = (logoItem.size || 120);
+    const size = baseSize * logoScale * animScale;
+    let lx, ly;
+    if (logoItem.position === 'custom') {
+      lx = (logoItem.customX || 0) * W;
+      ly = (logoItem.customY || 0) * H;
+    } else {
+      [lx, ly] = SR_Utils.resolvePosition(logoItem.position || 'br', W, H, baseSize, baseSize);
+    }
 
     ctx.save();
     ctx.globalAlpha = (logoItem.opacity || 80) / 100;
 
-    const ox = lx + size/2 + (logoItem._shakeX || 0);
-    const oy = ly + size/2;
+    const ox = lx + baseSize/2 + (logoItem._shakeX || 0);
+    const oy = ly + baseSize/2;
 
     if (logoGlow > 0) {
       ctx.shadowBlur = logoGlow;
@@ -1085,8 +1655,8 @@ const CanvasRenderer = (() => {
     }
 
     ctx.translate(ox, oy);
-    if (logoRotation !== 0) {
-      ctx.rotate((logoRotation * Math.PI) / 180);
+    if (logoRotation !== 0 || animRot !== 0) {
+      ctx.rotate(((logoRotation + animRot) * Math.PI) / 180);
     }
     ctx.translate(-size/2, -size/2);
     ctx.drawImage(logoItem.img, 0, 0, size, size);
@@ -1096,12 +1666,12 @@ const CanvasRenderer = (() => {
   }
 
   // ── SETTERS ───────────────────────────────────────────────────
-  function setFilter(name) { filterName = name; }
-  function setAdjustments(b, c, s) { brightness = b; contrast = c; saturation = s; }
-  function setSpectrumEnabled(v, style, color, pos, height, opacity, glow) {
+  // BUG-A+C FIX: Tambah parameter color2 — sebelumnya semua arg setelah color geser 1 posisi
+  function setSpectrumEnabled(v, style, color, color2, pos, height, opacity, glow) {
     spectrumEnabled = v;
     if (style !== undefined)   spectrumStyle    = style;
     if (color !== undefined)   spectrumColor    = color;
+    if (color2 !== undefined)  spectrumColor2   = color2;
     if (pos !== undefined)     spectrumPosition = pos;
     if (height !== undefined)  spectrumHeight   = height / 100;
     if (opacity !== undefined) spectrumOpacity  = opacity / 100;
@@ -1110,6 +1680,13 @@ const CanvasRenderer = (() => {
   function setBeatBg(enabled, effect) {
     beatBgEnabled = enabled;
     if (effect) beatBgEffect = effect;
+
+    // Set/reset persistent base level untuk rain & smoke
+    _rainBase  = (enabled && beatBgEffect === 'rain')  ? 0.42 : 0;
+    _smokeBase = (enabled && beatBgEffect === 'smoke') ? 0.36 : 0;
+    // Pastikan nilai sekarang tidak di bawah base
+    if (_rainBase  > 0 && beatRain  < _rainBase)  beatRain  = _rainBase;
+    if (_smokeBase > 0 && beatSmoke < _smokeBase) beatSmoke = _smokeBase;
 
     // Demo interval — fire simulated beats so effect visible without audio
     if (enabled) {
@@ -1124,9 +1701,10 @@ const CanvasRenderer = (() => {
     } else {
       clearInterval(beatDemoInterval);
       beatDemoInterval = null;
-      // Reset all beat states
+      _rainBase = 0; _smokeBase = 0; // Matikan persistent level
       beatScale = 1.0; beatFlash = 0; beatShakeX = 0; beatShakeY = 0;
-       beatColorShift = 0; beatBlurVal = 0; beatVignette = 0; beatInvert = 0; beatChromatic = 0; beatOldFilm = 0; beatGrayscale = 0; beatGlowBurst = 0;
+      beatColorShift = 0; beatBlurVal = 0; beatVignette = 0; beatInvert = 0; beatChromatic = 0;
+      beatOldFilm = 0; beatGrayscale = 0; beatGlowBurst = 0; beatRain = 0; beatSmoke = 0;
     }
   }
   function setLogo(imgEl, config) {
@@ -1138,8 +1716,18 @@ const CanvasRenderer = (() => {
   function setTextItems(items) { textItems = items; }
   function setOverlays(items) { overlays = items; }
   function setCurrentSubtitle(sub) { currentSubtitle = sub; }
-  function setCurrentTime(t) { currentTime = t; }
+  function setCurrentTime(t) { 
+    currentTime = t; 
+    if (!playing) drawFrame(t);
+  }
   function setLogoBeatReactive(v, effect) { logoBeatReactive = v; logoBeatEffect = effect || logoBeatEffect; }
+  // BUG-D FIX: setFilter dan setAdjustments tidak pernah diekspor — filter & slider tidak berfungsi
+  function setFilter(name) { filterName = name || 'none'; }
+  function setAdjustments(b, c, s) {
+    brightness  = isFinite(b) ? b : 100;
+    contrast    = isFinite(c) ? c : 100;
+    saturation  = isFinite(s) ? s : 100;
+  }
 
   // ── PARTICLE SYSTEM ───────────────────────────────────────────
   function createParticle(W, H, burst) {
@@ -1305,8 +1893,9 @@ const CanvasRenderer = (() => {
     init, setSize, setMediaSource,
     onBeatHit, startPreview, stopPreview,
     drawFrame, renderFrameAt,
-    setFilter, setAdjustments,
-    setSpectrumEnabled, setBeatBg,
+    setSpectrumEnabled, setBeatBg, setLogoAnim,
+    setFilter, setAdjustments,       // BUG-D FIX: ekspor fungsi yang sebelumnya hilang
+    setFilters: function(){},          // kept for back-compat
     setParticles,
     setLogo, setLogoEnabled, setLogoConfig, setLogoBeatReactive,
     setTextItems, setOverlays, setCurrentSubtitle,

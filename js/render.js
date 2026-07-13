@@ -24,6 +24,7 @@ const RenderQueue = (() => {
         duration: config.duration || 10,
         filename: config.filename || `speedrender_${id}`,
         resolution: config.resolution || '1280x720',
+        hwAccel: config.hwAccel || 'prefer-hardware', // BUG-I FIX: hwAccel tidak pernah disimpan ke config
       },
       status: 'waiting',
       progress: 0,

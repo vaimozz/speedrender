@@ -178,7 +178,13 @@ const OverlayManager = (() => {
         <div class="asset-item-thumb">${item.type === 'video' ? '🎬' : '🖼️'}</div>
         <div class="asset-item-info">
           <div class="asset-item-name">${item.name}</div>
-          <div class="asset-item-meta">${item.type} • opacity: ${Math.round(item.opacity*100)}%</div>
+          <div class="asset-item-meta">${item.type} • opacity: ${Math.round(item.opacity*100)}%
+            <div style="margin-top:4px; display:flex; gap:4px; align-items:center;">
+               <span>⏱:</span>
+               <input type="number" class="overlay-start" data-id="${item.id}" value="${item.startTime || 0}" style="width:50px; background:#111; color:#fff; border:1px solid #444;" title="Mulai (s)" /> - 
+               <input type="number" class="overlay-end" data-id="${item.id}" value="${item.endTime || 0}" style="width:50px; background:#111; color:#fff; border:1px solid #444;" title="Selesai (0=sampai akhir)" />
+            </div>
+          </div>
         </div>
         <button class="asset-item-del" data-del="${item.id}">✕</button>
       </div>
@@ -189,6 +195,21 @@ const OverlayManager = (() => {
         e.stopPropagation();
         removeOverlay(btn.dataset.del);
         SR_Utils.showToast('Overlay dihapus', 'warn');
+      });
+    });
+
+    list.querySelectorAll('.overlay-start, .overlay-end').forEach(input => {
+      input.addEventListener('change', e => {
+        const id = e.target.dataset.id;
+        const item = overlayItems.find(o => o.id === id);
+        if (item) {
+          if (e.target.classList.contains('overlay-start')) {
+            item.startTime = parseFloat(e.target.value) || 0;
+          } else {
+            item.endTime = parseFloat(e.target.value) || 0;
+          }
+          syncOverlays();
+        }
       });
     });
   }

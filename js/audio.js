@@ -259,7 +259,7 @@ const AudioEngine = (() => {
   }
 
   // ── OFFLINE AUDIO RENDERER (For Video Export) ───────────────────
-  async function generateOfflineMix(targetDurationSeconds) {
+  async function generateOfflineMix(targetDurationSeconds, trimStart = 0) {
     if (audioBuffers.length === 0 || targetDurationSeconds <= 0) return null;
     
     const sampleRate = audioBuffers[0].buffer.sampleRate;
@@ -313,29 +313,47 @@ const AudioEngine = (() => {
     oRDry.connect(offlineCtx.destination);
     oRWet.connect(offlineCtx.destination);
     
-    let currentTime = 0;
+    const totalPlaylistDuration = getTotalDuration();
+    let globalOffset = trimStart;
+    if (globalOffset >= totalPlaylistDuration) globalOffset %= Math.max(1, totalPlaylistDuration);
+    
+    let currentLocalOffset = 0;
     let idx = 0;
+    
+    // Find starting track and local offset
+    let temp = globalOffset;
+    while (idx < audioBuffers.length) {
+       if (temp < audioBuffers[idx].duration) {
+          currentLocalOffset = temp;
+          break;
+       }
+       temp -= audioBuffers[idx].duration;
+       idx++;
+    }
 
-    // BUG-003 FIX: Tambah guard jika audio duration === 0 untuk mencegah infinite loop
+    let currentTime = 0;
+
     // Loop audios until targetDuration is reached
     while (currentTime < targetDurationSeconds) {
       const item = audioBuffers[idx % audioBuffers.length];
-      // Guard: skip audio dengan duration 0 atau invalid
       if (!item.buffer || item.duration <= 0) {
         idx++;
-        // Jika semua audio tidak valid, keluar dari loop
         if (idx >= audioBuffers.length * 2) break;
         continue;
       }
       const src = offlineCtx.createBufferSource();
       src.buffer = item.buffer;
       src.connect(mixGain);
-      src.start(currentTime);
-      currentTime += item.duration;
+      
+      const playDuration = item.duration - currentLocalOffset;
+      src.start(currentTime, currentLocalOffset);
+      
+      currentTime += playDuration;
+      currentLocalOffset = 0; // reset for next tracks
       idx++;
     }
 
-    SR_Utils.appendLog(`[Audio] Merender OfflineMix: ${targetDurationSeconds} detik...`, 'info');
+    SR_Utils.appendLog(`[Audio] Merender OfflineMix: ${targetDurationSeconds} detik dari offset ${trimStart}s...`, 'info');
     const renderedBuffer = await offlineCtx.startRendering();
     return renderedBuffer;
   }

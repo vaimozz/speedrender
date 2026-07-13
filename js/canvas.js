@@ -11,6 +11,10 @@ const CanvasRenderer = (() => {
 
   // State
   let mediaSrc = null;     // { type:'video'|'image', el: HTMLElement }
+  let slideshowEnabled = false;
+  let slideshowItems = [];
+  let slideshowDuration = 5;
+  let slideshowTransition = 'fade';
   let overlays = [];       // overlay items
   let textItems = [];
   let logoItem = null;
@@ -233,6 +237,13 @@ const CanvasRenderer = (() => {
     if (lx >= bx - hS/2 && lx <= bx + hS/2 && ly >= by + bh - hS/2 && ly <= by + bh + hS/2) return { hit: true, action: 'sw', target: 'subtitle' };
     if (lx >= bx + bw - hS/2 && lx <= bx + bw + hS/2 && ly >= by + bh - hS/2 && ly <= by + bh + hS/2) return { hit: true, action: 'se', target: 'subtitle' };
 
+    // Rotation handle (above the top-middle)
+    const rotHandleY = by - 30;
+    const rotHandleX = bx + bw/2;
+    if (Math.abs(lx - rotHandleX) < hS && Math.abs(ly - rotHandleY) < hS) {
+      return { hit: true, action: 'rotate', target: 'subtitle' };
+    }
+
     // Middle handles
     if (lx >= bx - hS/2 && lx <= bx + hS/2 && ly >= by + bh/2 - hS/2 && ly <= by + bh/2 + hS/2) return { hit: true, action: 'w', target: 'subtitle' };
     if (lx >= bx + bw - hS/2 && lx <= bx + bw + hS/2 && ly >= by + bh/2 - hS/2 && ly <= by + bh/2 + hS/2) return { hit: true, action: 'e', target: 'subtitle' };
@@ -324,7 +335,12 @@ const CanvasRenderer = (() => {
               customX: initialSubtitleX,
               customY: initialSubtitleY
             });
+            const posSelect = document.getElementById('sub-position');
+            if (posSelect) posSelect.value = 'custom';
           }
+        } else if (hit.action === 'rotate') {
+          isResizingSubtitle = true;
+          resizeHandle = 'rotate';
         } else {
           isResizingSubtitle = true;
           resizeHandle = hit.action;
@@ -371,6 +387,7 @@ const CanvasRenderer = (() => {
       hoverTarget = hit ? hit.target : null;
       hoverTargetId = hit ? hit.id : null;
       if (hoverState === 'move') canvas.style.cursor = 'move';
+      else if (hoverState === 'rotate') canvas.style.cursor = 'crosshair';
       else if (hoverState === 'nw' || hoverState === 'se') canvas.style.cursor = 'nwse-resize';
       else if (hoverState === 'ne' || hoverState === 'sw') canvas.style.cursor = 'nesw-resize';
       else if (hoverState === 'n' || hoverState === 's') canvas.style.cursor = 'ns-resize';
@@ -400,20 +417,35 @@ const CanvasRenderer = (() => {
         });
       }
     } else if (isResizingSubtitle) {
-      let sizeDelta = 0;
-      if (resizeHandle.includes('e')) sizeDelta += dx;
-      if (resizeHandle.includes('w')) sizeDelta -= dx;
-      if (resizeHandle.includes('s')) sizeDelta += dy;
-      if (resizeHandle.includes('n')) sizeDelta -= dy;
-      
-      let newSize = Math.max(10, Math.min(200, initialSubtitleSize + (sizeDelta * canvas.width * 0.4)));
-      if (window.SubtitleEngine) {
-        window.SubtitleEngine.updateStyle({ size: newSize });
-        const sizeSlider = document.getElementById('sub-size');
-        if (sizeSlider) {
-          sizeSlider.value = newSize;
-          const sizeVal = document.getElementById('sub-size-val');
-          if (sizeVal) sizeVal.textContent = Math.round(newSize) + 'px';
+      if (resizeHandle === 'rotate') {
+        const cx = initialSubtitleX * canvas.width;
+        const cy = initialSubtitleY * canvas.height;
+        const rot = Math.atan2(pos.y - cy, pos.x - cx) * 180 / Math.PI + 90;
+        if (window.SubtitleEngine) {
+           window.SubtitleEngine.updateStyle({ rotation: Math.round(rot) });
+           const rotSlider = document.getElementById('sub-rotation');
+           if (rotSlider) {
+             rotSlider.value = Math.round(rot);
+             const rotVal = document.getElementById('sub-rotation-val');
+             if (rotVal) rotVal.textContent = Math.round(rot) + '°';
+           }
+        }
+      } else {
+        let sizeDelta = 0;
+        if (resizeHandle.includes('e')) sizeDelta += dx;
+        if (resizeHandle.includes('w')) sizeDelta -= dx;
+        if (resizeHandle.includes('s')) sizeDelta += dy;
+        if (resizeHandle.includes('n')) sizeDelta -= dy;
+        
+        let newSize = Math.max(10, Math.min(200, initialSubtitleSize + (sizeDelta * canvas.width * 0.4)));
+        if (window.SubtitleEngine) {
+          window.SubtitleEngine.updateStyle({ size: newSize });
+          const sizeSlider = document.getElementById('sub-size');
+          if (sizeSlider) {
+            sizeSlider.value = newSize;
+            const sizeVal = document.getElementById('sub-size-val');
+            if (sizeVal) sizeVal.textContent = Math.round(newSize) + 'px';
+          }
         }
       }
     } else if (isDraggingOverlay) {
@@ -521,9 +553,9 @@ const CanvasRenderer = (() => {
 
     if (logoEnabled && logoBeatReactive && logoItem) {
       switch (logoBeatEffect) {
-        case 'scale':  logoScale = 1 + strength * 0.35; break;
-        case 'glow':   logoGlow = strength * 20; break;
-        case 'rotate': logoRotation += strength * 15; break;
+        case 'scale':  logoScale = 1 + strength * 0.65; break;
+        case 'glow':   logoGlow = strength * 30; break;
+        case 'rotate': logoRotation += strength * 25; break;
         case 'shake':  logoItem._shakeX = (Math.random()-0.5)*16*strength; break;
       }
     }
@@ -551,8 +583,9 @@ const CanvasRenderer = (() => {
       beatColorShift= Math.max(0, beatColorShift - 0.04);
       beatBlurVal   = Math.max(0, beatBlurVal - 0.3);
       beatVignette  = Math.max(0, beatVignette - 0.04);
-      beatInvert    = Math.max(0, beatInvert - 0.08);    // BUG-E FIX: sebelumnya tidak di-decay di preview loop
-      beatChromatic = Math.max(0, beatChromatic - 0.1);  // BUG-E FIX: efek chromatic sebelumnya permanen
+      beatInvert    = Math.max(0, beatInvert - 0.08);
+      beatChromatic = Math.max(0, beatChromatic - 0.1);
+      beatOldFilm   = Math.max(0, beatOldFilm - 0.05); // BUG FIX: efek old-film sebelumnya macet
       beatGrayscale = Math.max(0, beatGrayscale - 0.1);
       beatGlowBurst = Math.max(0, beatGlowBurst - 0.15);
       beatRain      = Math.max(_rainBase,  beatRain  - 0.05);
@@ -574,6 +607,16 @@ const CanvasRenderer = (() => {
   }
 
   // ── DRAW SINGLE FRAME ─────────────────────────────────────────
+  const drawHelperLines = (cx, cy, W, H) => {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 0, 0.7)';
+    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.stroke();
+    ctx.restore();
+  };
+
   function drawFrame(t = 0) {
     const isEncoding = window.Encoder?.isEncoding;
     if (isEncoding) {
@@ -611,8 +654,9 @@ const CanvasRenderer = (() => {
     // Beat: shake transform
     ctx.translate(beatShakeX, beatShakeY);
 
-    // CSS filter for brightness/contrast/saturation + blur + invert + old-film + grayscale + glow-burst
-    if (brightness !== 100 || contrast !== 100 || saturation !== 100 || beatBlurVal > 0.1 || beatInvert > 0.01 || beatOldFilm > 0.01 || beatGrayscale > 0.01 || beatGlowBurst > 0.01) {
+    // CSS filter for brightness/contrast/saturation + blur + invert + old-film + grayscale + glow-burst + basic overlays
+    let isFilterCSS = (filterName === 'grayscale' || filterName === 'sepia' || filterName === 'blur');
+    if (brightness !== 100 || contrast !== 100 || saturation !== 100 || beatBlurVal > 0.1 || beatInvert > 0.01 || beatOldFilm > 0.01 || beatGrayscale > 0.01 || beatGlowBurst > 0.01 || isFilterCSS) {
       let filterStr = '';
       
       let b = brightness, c = contrast, s = saturation;
@@ -624,17 +668,25 @@ const CanvasRenderer = (() => {
       if (beatGrayscale > 0.01) {
         filterStr += `grayscale(${Math.round(beatGrayscale * 100)}%) `;
       }
+
+      if (filterName === 'grayscale') filterStr += 'grayscale(100%) ';
+      if (filterName === 'sepia') filterStr += 'sepia(100%) ';
       
       if (b !== 100 || c !== 100 || s !== 100) {
         filterStr += `brightness(${b}%) contrast(${c}%) saturate(${s}%) `;
       }
-      if (beatBlurVal > 0.1) {
-        filterStr += `blur(${beatBlurVal.toFixed(1)}px) `;
+      
+      let totalBlur = beatBlurVal;
+      if (filterName === 'blur') totalBlur += (8 + Math.sin((t || (performance.now() / 1000))*2)*2);
+      
+      if (totalBlur > 0.1) {
+        filterStr += `blur(${totalBlur.toFixed(1)}px) `;
       }
+      
       if (beatInvert > 0.01) {
         filterStr += `invert(${Math.round(beatInvert * 100)}%) `;
       }
-      ctx.filter = filterStr.trim();
+      ctx.filter = filterStr.trim() || 'none';
     } else {
       ctx.filter = 'none';
     }
@@ -678,6 +730,12 @@ const CanvasRenderer = (() => {
     } else {
       drawEmptyBg(W, H);
     }
+
+    // Reset filter agar efek filter latar tidak terbawa ke efek overlay (seperti Glitch/VHS/Partikel)
+    ctx.filter = 'none';
+
+    // Apply filter overlays langsung setelah background agar tidak mengenai partikel/UI
+    applyFilterOverlay(W, H);
 
     // Rain and Smoke Effects
     if (beatSmoke > 0) {
@@ -735,8 +793,7 @@ const CanvasRenderer = (() => {
       ctx.restore();
     }
 
-    // Apply filter overlays
-    applyFilterOverlay(W, H);
+    // (Filter overlay dipindah ke atas agar hanya mengenai background)
 
     // Beat: color shift flash
     if (beatColorShift > 0) {
@@ -785,6 +842,7 @@ const CanvasRenderer = (() => {
         ctx.fillRect(lx - hS/2, ly + lh - hS/2, hS, hS);
         ctx.fillRect(lx + lw - hS/2, ly + lh - hS/2, hS, hS);
         ctx.restore();
+        drawHelperLines(lx + lw/2, ly + lh/2, W, H);
       }
     }
 
@@ -825,7 +883,20 @@ const CanvasRenderer = (() => {
            
            ctx.fillRect(lx - hS/2, ly + sRect.h/2 - hS/2, hS, hS);
            ctx.fillRect(lx + sRect.w - hS/2, ly + sRect.h/2 - hS/2, hS, hS);
+           
+           // Draw rotation handle
+           ctx.beginPath();
+           ctx.moveTo(lx + sRect.w/2, ly);
+           ctx.lineTo(lx + sRect.w/2, ly - 30);
+           ctx.stroke();
+           ctx.beginPath();
+           ctx.arc(lx + sRect.w/2, ly - 30, 5, 0, Math.PI*2);
+           ctx.fill();
+           ctx.stroke();
+
            ctx.restore();
+           // Draw helper line from the un-rotated base center
+           drawHelperLines(sRect.baseX, sRect.baseY - (sRect.h/2), W, H);
          }
       }
     }
@@ -857,6 +928,7 @@ const CanvasRenderer = (() => {
          ctx.fillRect(lx - hS/2, ly + baseSize - hS/2, hS, hS);
          ctx.fillRect(lx + baseSize - hS/2, ly + baseSize - hS/2, hS, hS);
          ctx.restore();
+         drawHelperLines(lx + baseSize/2, ly + baseSize/2, W, H);
       }
     }
 
@@ -867,17 +939,66 @@ const CanvasRenderer = (() => {
   }
 
   function drawMedia(W, H) {
-    const el = mediaSrc.el;
-    try {
-      const ew = el.videoWidth || el.naturalWidth || W;
-      const eh = el.videoHeight || el.naturalHeight || H;
-      const scale = Math.max(W / ew, H / eh);
-      const sw = ew * scale;
-      const sh = eh * scale;
-      const sx = (W - sw) / 2;
-      const sy = (H - sh) / 2;
-      ctx.drawImage(el, sx, sy, sw, sh);
-    } catch(e) {}
+    if (slideshowEnabled && slideshowItems.length > 0) {
+      // Logic for slideshow
+      const t = currentTime;
+      const totalSlides = slideshowItems.length;
+      const totalDuration = totalSlides * slideshowDuration;
+      // Loop slideshow if t > totalDuration, or just clamp? Just loop
+      const activeT = t % totalDuration;
+      const slideIndex = Math.floor(activeT / slideshowDuration);
+      const nextIndex = (slideIndex + 1) % totalSlides;
+      const timeInSlide = activeT % slideshowDuration;
+
+      let alpha1 = 1;
+      let alpha2 = 0;
+
+      // Handle transition
+      const fadeTime = Math.min(1.0, slideshowDuration / 2); // 1 sec fade max
+      if (slideshowTransition === 'fade' && timeInSlide > slideshowDuration - fadeTime) {
+        alpha2 = (timeInSlide - (slideshowDuration - fadeTime)) / fadeTime;
+        alpha1 = 1 - alpha2;
+      }
+
+      const drawItem = (item, alpha) => {
+        if (!item || !item.el || alpha <= 0) return;
+        const el = item.el;
+        if (item.type === 'video' && el.readyState >= 2) {
+          // Sync video time if needed (simplified, assuming it loops or plays continuously)
+          el.currentTime = t % (el.duration || 10);
+        }
+        ctx.globalAlpha = alpha;
+        try {
+          const ew = el.videoWidth || el.naturalWidth || W;
+          const eh = el.videoHeight || el.naturalHeight || H;
+          const scale = Math.max(W / ew, H / eh);
+          const sw = ew * scale;
+          const sh = eh * scale;
+          const sx = (W - sw) / 2;
+          const sy = (H - sh) / 2;
+          ctx.drawImage(el, sx, sy, sw, sh);
+        } catch(e) {}
+        ctx.globalAlpha = 1;
+      };
+
+      drawItem(slideshowItems[slideIndex], alpha1);
+      if (alpha2 > 0) {
+        drawItem(slideshowItems[nextIndex], alpha2);
+      }
+
+    } else if (mediaSrc && mediaSrc.el) {
+      const el = mediaSrc.el;
+      try {
+        const ew = el.videoWidth || el.naturalWidth || W;
+        const eh = el.videoHeight || el.naturalHeight || H;
+        const scale = Math.max(W / ew, H / eh);
+        const sw = ew * scale;
+        const sh = eh * scale;
+        const sx = (W - sw) / 2;
+        const sy = (H - sh) / 2;
+        ctx.drawImage(el, sx, sy, sw, sh);
+      } catch(e) {}
+    }
   }
 
   function drawEmptyBg(W, H) {
@@ -907,29 +1028,23 @@ const CanvasRenderer = (() => {
     ctx.fillText('Import video atau gambar untuk memulai', W/2, H/2);
   }
 
+  // Cache pattern offscreen untuk VHS agar tidak render ulang garis per frame
+  let vhsPattern = null;
+  function getVhsPattern() {
+    if (vhsPattern) return vhsPattern;
+    const off = document.createElement('canvas');
+    off.width = 4; off.height = 4;
+    const octx = off.getContext('2d', { willReadFrequently: true });
+    octx.fillStyle = 'rgba(0,0,0,0.2)';
+    octx.fillRect(0, 0, 4, 1); // 1px black line per 4px block
+    vhsPattern = ctx.createPattern(off, 'repeat');
+    return vhsPattern;
+  }
+
   function applyFilterOverlay(W, H) {
-    if (filterName === 'none') return;
+    if (filterName === 'none' || filterName === 'grayscale' || filterName === 'sepia' || filterName === 'blur') return;
+    const tSec = performance.now() / 1000;
     const filters = {
-      grayscale: () => {
-        const id = ctx.getImageData(0, 0, W, H);
-        const d = id.data;
-        for (let i = 0; i < d.length; i += 4) {
-          const g = d[i]*0.299 + d[i+1]*0.587 + d[i+2]*0.114;
-          d[i] = d[i+1] = d[i+2] = g;
-        }
-        ctx.putImageData(id, 0, 0);
-      },
-      sepia: () => {
-        const id = ctx.getImageData(0, 0, W, H);
-        const d = id.data;
-        for (let i = 0; i < d.length; i += 4) {
-          const r=d[i],g=d[i+1],b=d[i+2];
-          d[i]   = Math.min(255, r*0.393+g*0.769+b*0.189);
-          d[i+1] = Math.min(255, r*0.349+g*0.686+b*0.168);
-          d[i+2] = Math.min(255, r*0.272+g*0.534+b*0.131);
-        }
-        ctx.putImageData(id, 0, 0);
-      },
       invert: () => {
         ctx.save();
         ctx.globalCompositeOperation = 'difference';
@@ -940,7 +1055,6 @@ const CanvasRenderer = (() => {
       vintage: () => {
         ctx.fillStyle = 'rgba(255,200,100,0.12)';
         ctx.fillRect(0, 0, W, H);
-        // Vignette
         const vg = ctx.createRadialGradient(W/2,H/2,H*0.3,W/2,H/2,H*0.8);
         vg.addColorStop(0, 'transparent');
         vg.addColorStop(1, 'rgba(80,40,0,0.35)');
@@ -956,7 +1070,6 @@ const CanvasRenderer = (() => {
         ctx.fillRect(0, 0, W, H);
       },
       vivid: () => {
-        // Boost saturation visually with multiply
         ctx.save();
         ctx.globalCompositeOperation = 'overlay';
         const vg = ctx.createLinearGradient(0,0,W,H);
@@ -965,6 +1078,58 @@ const CanvasRenderer = (() => {
         ctx.fillStyle = vg;
         ctx.fillRect(0,0,W,H);
         ctx.restore();
+      },
+      'rgb-split': () => {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = 0.6;
+        
+        ctx.fillStyle = 'rgba(255,0,0,0.4)';
+        ctx.fillRect(0,0,W,H);
+        ctx.drawImage(canvas, 8, 0);
+        
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillStyle = 'rgba(0,255,255,0.4)';
+        ctx.fillRect(0,0,W,H);
+        ctx.drawImage(canvas, -8, 0);
+        
+        ctx.restore();
+      },
+      vhs: () => {
+        ctx.save();
+        // Shift colors
+        ctx.globalCompositeOperation = 'screen';
+        ctx.filter = 'sepia(0.5) hue-rotate(-20deg)';
+        ctx.drawImage(canvas, 2 + Math.random()*2, 0);
+        ctx.filter = 'sepia(0.5) hue-rotate(20deg)';
+        ctx.drawImage(canvas, -2 - Math.random()*2, 0);
+        
+        // Fast Scanlines using Pattern
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillStyle = getVhsPattern();
+        ctx.fillRect(0, 0, W, H);
+        
+        // Noise band
+        const bandY = (tSec * H * 0.3) % H;
+        ctx.fillStyle = 'rgba(255,255,255,0.1)';
+        ctx.fillRect(0, bandY, W, 20 + Math.random()*40);
+        
+        ctx.restore();
+      },
+      glitch: () => {
+        if (Math.random() < 0.15) {
+           const sliceY = Math.floor(Math.random() * H);
+           const sliceH = 10 + Math.floor(Math.random() * 40);
+           const sliceOffset = -20 + Math.floor(Math.random() * 40);
+           
+           // OPTIMASI: Gunakan drawImage area lokal untuk copy slice tanpa getImageData (jauh lebih cepat)
+           ctx.drawImage(canvas, 0, sliceY, W, sliceH, sliceOffset, sliceY, W, sliceH);
+           
+           if (Math.random() < 0.5) {
+             ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,0,0,0.3)' : 'rgba(0,255,0,0.3)';
+             ctx.fillRect(0, sliceY, W, sliceH);
+           }
+        }
       }
     };
     if (filters[filterName]) filters[filterName]();
@@ -1022,18 +1187,19 @@ const CanvasRenderer = (() => {
     specGradH.addColorStop(1, spectrumColor2);
 
     if ((isDraggingSpectrum || isResizingSpectrum || (hoverState && hoverTarget === 'spectrum')) && spectrumEnabled && !window.Encoder?.isEncoding) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.8)';
       ctx.setLineDash([5, 5]);
       ctx.lineWidth = 2;
       ctx.strokeRect(sX, sY, sW, sH);
       ctx.setLineDash([]);
       
       const hS = 10;
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = '#10b981';
       ctx.fillRect(sX - hS/2, sY - hS/2, hS, hS); 
       ctx.fillRect(sX + sW - hS/2, sY - hS/2, hS, hS); 
       ctx.fillRect(sX - hS/2, sY + sH - hS/2, hS, hS); 
       ctx.fillRect(sX + sW - hS/2, sY + sH - hS/2, hS, hS); 
+      drawHelperLines(sX + sW/2, sY + sH/2, W, H);
     }
 
     if (spectrumStyle === 'bars') {
@@ -1371,6 +1537,18 @@ const CanvasRenderer = (() => {
     ctx.restore();
   }
 
+  // ── EXTERNAL SETTERS ──────────────────────────────────────────
+
+  function setFilter(name) {
+    filterName = name;
+  }
+  
+  function setAdjustments(b, c, s) {
+    brightness = b;
+    contrast = c;
+    saturation = s;
+  }
+
   // ── TEXT ITEMS ────────────────────────────────────────────────
   function drawTextItem(item, t, W, H) {
     if (!item.visible) return;
@@ -1430,6 +1608,9 @@ const CanvasRenderer = (() => {
   // ── OVERLAY ITEMS ─────────────────────────────────────────────
   function drawOverlayItem(ov, t, W, H) {
     if (!ov.visible || !ov.el) return;
+    if (ov.startTime && t < ov.startTime) return;
+    if (ov.endTime && ov.endTime > 0 && t > ov.endTime) return;
+    
     ctx.save();
     ctx.globalAlpha = ov.opacity ?? 1;
     const x = ov.x * W;
@@ -1621,6 +1802,9 @@ const CanvasRenderer = (() => {
   function drawLogo(W, H, t) {
     if (!logoItem?.img) return;
     
+    if (logoItem.startTime && t < logoItem.startTime) return;
+    if (logoItem.endTime && logoItem.endTime > 0 && t > logoItem.endTime) return;
+
     // Continuous animation calculations
     let animScale = 1;
     let animRot = 0;
@@ -1753,11 +1937,19 @@ const CanvasRenderer = (() => {
   function updateParticles() {
     if (!particlesEnabled) return;
     const W = canvas.width, H = canvas.height;
+    
+    let spdMult = 1;
+    if (particleConfig.beatSync && logoScale > 1.0) {
+      // Use logoScale as a generic beat intensity tracker for particle speed
+      spdMult = 1 + (logoScale - 1.0) * 10;
+    }
+
     for (let i = 0; i < particleSystem.length; i++) {
       const p = particleSystem[i];
-      p.x += p.vx;
-      p.y += p.vy;
-      p.vy += 0.06; // gravity
+      p.x += p.vx * spdMult;
+      p.y += p.vy * spdMult;
+      p.vy += 0.06 * spdMult; // gravity scales too
+
       p.life -= p.decay;
       p.rotation += p.rotSpeed;
       if (p.life <= 0 || p.y > H + 20) {
@@ -1890,7 +2082,13 @@ const CanvasRenderer = (() => {
   }
 
   return {
-    init, setSize, setMediaSource,
+    init, setSize,    setMediaSource,
+    setSlideshow: (enabled, items, duration, transition) => {
+      slideshowEnabled = enabled;
+      slideshowItems = items;
+      slideshowDuration = duration;
+      slideshowTransition = transition;
+    },
     onBeatHit, startPreview, stopPreview,
     drawFrame, renderFrameAt,
     setSpectrumEnabled, setBeatBg, setLogoAnim,

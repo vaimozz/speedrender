@@ -54,7 +54,7 @@ const Encoder = (() => {
     let audioEncoder = null;
     if (window.AudioEngine && AudioEngine.audioBuffers.length > 0) {
       try {
-        offlineAudioBuffer = await AudioEngine.generateOfflineMix(duration);
+        offlineAudioBuffer = await AudioEngine.generateOfflineMix(duration, job.trimStart || 0);
       } catch(e) {
         SR_Utils.appendLog('[Audio] Gagal merender offline mix, render akan dilanjutkan tanpa audio.', 'warn');
       }
@@ -62,8 +62,19 @@ const Encoder = (() => {
 
     return new Promise(async (resolve, reject) => {
       try {
+        let target;
+        let fileStream = null;
+        if (job.fileHandle) {
+          fileStream = await job.fileHandle.createWritable();
+          target = new Mp4Muxer.FileSystemWritableFileStreamTarget(fileStream);
+          SR_Utils.appendLog(`[WebCodecs] Mode Streaming Disk Aktif. Memori aman!`, 'success');
+        } else {
+          target = new Mp4Muxer.ArrayBufferTarget();
+          SR_Utils.appendLog(`[WebCodecs] Mode Memori Aktif (Beresiko crash untuk video panjang)`, 'warn');
+        }
+
         let muxer = new Mp4Muxer.Muxer({
-          target: new Mp4Muxer.ArrayBufferTarget(),
+          target: target,
           video: {
             codec: 'avc',
             width: width,
@@ -74,7 +85,7 @@ const Encoder = (() => {
             sampleRate: offlineAudioBuffer.sampleRate,
             numberOfChannels: offlineAudioBuffer.numberOfChannels
           } : undefined,
-          fastStart: 'in-memory',
+          fastStart: job.fileHandle ? false : 'in-memory',
         });
 
         if (offlineAudioBuffer) {
@@ -128,7 +139,7 @@ const Encoder = (() => {
             break;
           }
 
-          const t = i / fps;
+          const t = (job.trimStart || 0) + (i / fps);
           const timestampUs = Math.round(i * frameDurationUs);
 
           // Draw frame to canvas
@@ -249,16 +260,24 @@ const Encoder = (() => {
         if (!abortRequested) {
           muxer.finalize();
           SR_Utils.appendLog(`[WebCodecs] Flush selesai. Menyusun file output...`, 'success');
-          const buffer = muxer.target.buffer;
-          const blob = new Blob([buffer], { type: 'video/mp4' });
+          
+          if (fileStream) {
+            await fileStream.close();
+            isEncoding = false;
+            if (wasPreviewPlaying && window.CanvasRenderer?.startPreview) {
+              window.CanvasRenderer.startPreview();
+            }
+            resolve(null); // No blob needed, file is saved directly
+          } else {
+            const buffer = muxer.target.buffer;
+            const blob = new Blob([buffer], { type: 'video/mp4' });
 
-          isEncoding = false;
-          // Restart preview loop setelah render selesai
-          if (wasPreviewPlaying && window.CanvasRenderer?.startPreview) {
-            window.CanvasRenderer.startPreview();
+            isEncoding = false;
+            if (wasPreviewPlaying && window.CanvasRenderer?.startPreview) {
+              window.CanvasRenderer.startPreview();
+            }
+            resolve(blob);
           }
-          SR_Utils.appendLog(`[WebCodecs] Encode selesai! Ukuran: ${SR_Utils.formatBytes(blob.size)}`, 'success');
-          resolve(blob);
         } else {
           isEncoding = false;
           // Restart preview loop setelah render dibatalkan

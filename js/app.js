@@ -105,13 +105,52 @@ document.addEventListener('DOMContentLoaded', () => {
     const isImg = SR_Utils.isImageFile(file.name);
     if (!isVid && !isImg) { SR_Utils.showToast('Format tidak didukung: ' + file.name, 'warn'); return; }
 
-    const item = { id, name: file.name, url, type: isVid ? 'video' : 'image', file };
+    const item = { id, name: file.name, url, type: isVid ? 'video' : 'image', file, el: null, duration: 10 };
+    
+    if (isVid) {
+      const vid = document.createElement('video');
+      vid.src = url;
+      vid.crossOrigin = 'anonymous';
+      vid.preload = 'auto';
+      vid.muted = true;
+      vid.loop = true;
+      vid.addEventListener('loadedmetadata', () => {
+        item.duration = vid.duration;
+      });
+      vid.load();
+      item.el = vid;
+    } else {
+      const img = new Image();
+      img.src = url;
+      item.el = img;
+    }
+
     mediaItems.push(item);
     renderMediaList();
+    updateCanvasSlideshow();
 
-    // Load first media as preview
+    // Load first media as preview if no preview active
     if (mediaItems.length === 1) loadMediaPreview(item);
     SR_Utils.appendLog(`[Media] "${file.name}" ditambahkan (${SR_Utils.formatBytes(file.size)})`, 'info');
+  }
+
+  // ── SLIDESHOW HANDLERS ──
+  document.getElementById('toggle-slideshow').addEventListener('change', e => {
+    document.getElementById('slideshow-opts').style.display = e.target.checked ? 'block' : 'none';
+    updateCanvasSlideshow();
+  });
+  document.getElementById('slideshow-duration').addEventListener('input', e => {
+    document.getElementById('slideshow-duration-val').textContent = e.target.value + 's';
+    updateCanvasSlideshow();
+  });
+  document.getElementById('slideshow-transition').addEventListener('change', updateCanvasSlideshow);
+
+  function updateCanvasSlideshow() {
+    if (!window.CanvasRenderer) return;
+    const isSlideshow = document.getElementById('toggle-slideshow').checked;
+    const dur = parseFloat(document.getElementById('slideshow-duration').value);
+    const trans = document.getElementById('slideshow-transition').value;
+    CanvasRenderer.setSlideshow(isSlideshow, mediaItems, dur, trans);
   }
 
   function renderMediaList() {
@@ -147,6 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
           URL.revokeObjectURL(mediaItems[idx].url);
           mediaItems.splice(idx, 1);
           renderMediaList();
+          updateCanvasSlideshow();
         }
       });
     });
@@ -154,30 +194,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function loadMediaPreview(item) {
     if (item.type === 'video') {
-      const vid = document.createElement('video');
-      vid.src = item.url;
-      vid.crossOrigin = 'anonymous';
-      vid.preload = 'auto';
-      vid.muted = true;
-      vid.loop = true;
-      vid.addEventListener('loadedmetadata', () => {
-        window._previewVideo = vid;
-        CanvasRenderer.setMediaSource('video', vid);
-        const dur = vid.duration;
-        Timeline.setDuration(dur);
-        Timeline.addClip('video', { id: item.id, name: item.name, start: 0, end: dur });
-        document.getElementById('canvas-duration').textContent = `Durasi: ${SR_Utils.formatTime(dur)}`;
-      });
-      vid.load();
+      window._previewVideo = item.el;
+      CanvasRenderer.setMediaSource('video', item.el);
+      const dur = item.el.duration || 10;
+      Timeline.setDuration(dur);
+      Timeline.addClip('video', { id: item.id, name: item.name, start: 0, end: dur });
+      document.getElementById('canvas-duration').textContent = `Durasi: ${SR_Utils.formatTime(dur)}`;
     } else {
-      window._previewVideo = null; // Fix: clear old video ref
-      const img = new Image();
-      img.onload = () => {
-        CanvasRenderer.setMediaSource('image', img);
-        Timeline.setDuration(10);
-        Timeline.addClip('video', { id: item.id, name: item.name, start: 0, end: 10 });
-      };
-      img.src = item.url;
+      window._previewVideo = null;
+      CanvasRenderer.setMediaSource('image', item.el);
+      Timeline.setDuration(10);
+      Timeline.addClip('video', { id: item.id, name: item.name, start: 0, end: 10 });
     }
     SR_Utils.showToast(`"${item.name}" dimuat ke preview`, 'info');
   }
@@ -448,6 +475,14 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('logo-opacity-val').textContent = e.target.value + '%';
     CanvasRenderer.setLogoConfig({ opacity: parseInt(e.target.value) });
   });
+  ['logo-start-time', 'logo-end-time'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', () => {
+      CanvasRenderer.setLogoConfig({
+        startTime: parseFloat(document.getElementById('logo-start-time').value) || 0,
+        endTime: parseFloat(document.getElementById('logo-end-time').value) || 0
+      });
+    });
+  });
   window.app = window.app || {};
   window.app.setCustomLogoUI = () => {
     document.querySelectorAll('.pos-btn').forEach(b => b.classList.remove('active'));
@@ -517,23 +552,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // ── FILTERS ──────────────────────────────────────────────────
-  document.querySelectorAll('.filter-item').forEach(item => {
-    item.addEventListener('click', () => {
-      document.querySelectorAll('.filter-item').forEach(f => f.classList.remove('active'));
-      item.classList.add('active');
-      CanvasRenderer.setFilter(item.dataset.filter);
-    });
+  // ── FILTERS & COLOR GRADING ───────────────────────────────────
+  document.getElementById('cg-filter')?.addEventListener('change', (e) => {
+    CanvasRenderer.setFilter(e.target.value);
   });
-  ['adj-brightness','adj-contrast','adj-saturation'].forEach(id => {
+  
+  ['cg-brightness','cg-contrast','cg-saturation'].forEach(id => {
     const el = document.getElementById(id);
     const valEl = document.getElementById(id + '-val');
     el?.addEventListener('input', () => {
-      if (valEl) valEl.textContent = el.value;
+      if (valEl) valEl.textContent = el.value + '%';
       CanvasRenderer.setAdjustments(
-        parseInt(document.getElementById('adj-brightness').value),
-        parseInt(document.getElementById('adj-contrast').value),
-        parseInt(document.getElementById('adj-saturation').value),
+        parseInt(document.getElementById('cg-brightness').value),
+        parseInt(document.getElementById('cg-contrast').value),
+        parseInt(document.getElementById('cg-saturation').value)
       );
     });
   });
@@ -548,6 +580,33 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   document.getElementById('btn-toggle-key')?.addEventListener('click', () => {
     if (keyInput) keyInput.type = keyInput.type === 'password' ? 'text' : 'password';
+  });
+
+  // ── CUSTOM FONT UPLOAD ─────────────────────────────────────────
+  document.getElementById('input-custom-font')?.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const buffer = await file.arrayBuffer();
+      const fontName = 'CustomFont_' + file.name.split('.')[0].replace(/[^a-zA-Z0-9]/g, '');
+      const font = new FontFace(fontName, buffer);
+      await font.load();
+      document.fonts.add(font);
+
+      const select = document.getElementById('sub-font');
+      if (select) {
+        const option = document.createElement('option');
+        option.value = fontName;
+        option.textContent = `${file.name.split('.')[0]} (Custom)`;
+        option.style.fontFamily = fontName;
+        select.appendChild(option);
+        select.value = fontName;
+        select.dispatchEvent(new Event('change'));
+      }
+      SR_Utils.showToast(`Font "${file.name}" berhasil dimuat!`, 'success');
+    } catch (err) {
+      SR_Utils.showToast(`Gagal memuat font: ${err.message}`, 'error');
+    }
   });
 
   document.getElementById('btn-generate-lyrics')?.addEventListener('click', async () => {
@@ -582,6 +641,24 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch(err) {
       console.error(err);
       SR_Utils.showToast('Gagal generate lirik: ' + err.message, 'error');
+    }
+  });
+
+  // ── FETCH FROM LRCLIB ──────────────────────────────────────────
+  document.getElementById('btn-fetch-lrclib')?.addEventListener('click', async () => {
+    const queryEl = document.getElementById('lrclib-query');
+    if (!queryEl || !queryEl.value.trim()) {
+      SR_Utils.showToast('Masukkan judul lagu dan penyanyi!', 'warn');
+      return;
+    }
+    const btn = document.getElementById('btn-fetch-lrclib');
+    btn.disabled = true;
+    btn.textContent = 'Mencari...';
+    try {
+      await SubtitleEngine.fetchFromLRCLIB(queryEl.value.trim());
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Cari & Import Lirik';
     }
   });
 
@@ -771,10 +848,14 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-add-to-queue-modal').addEventListener('click', addCurrentConfigToQueue);
   document.getElementById('btn-add-render-job').addEventListener('click', addCurrentConfigToQueue);
 
-  function addCurrentConfigToQueue() {
+  async function addCurrentConfigToQueue() {
     const res = document.getElementById('render-res')?.value || document.getElementById('output-resolution').value;
     const fps = document.getElementById('render-fps-modal')?.value || document.getElementById('output-fps').value;
     const fmt = document.getElementById('render-fmt')?.value || document.getElementById('output-format').value;
+    
+    const trimStart = parseFloat(document.getElementById('render-trim-start')?.value) || 0;
+    const trimEnd = parseFloat(document.getElementById('render-trim-end')?.value) || 0;
+
     // Durasi render: ambil dari input manual (detik), atau dari media yang dimuat
     let dur = 10; // default fallback
     const manualDurInput = document.getElementById('render-duration')?.value;
@@ -786,6 +867,10 @@ document.addEventListener('DOMContentLoaded', () => {
       dur = Math.max(vidDur, audioDur) || 10;
     }
 
+    // Terapkan trim durasi
+    if (trimEnd > trimStart) {
+      dur = trimEnd - trimStart;
+    }
     
     const hwAccel = document.getElementById('render-hw-accel')?.value || 'prefer-hardware';
     const name = document.getElementById('render-filename')?.value || document.getElementById('project-name').value;
@@ -796,12 +881,30 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    RenderQueue.addJob({ resolution: res, fps, format: fmt, duration: dur, filename: name, quality, hwAccel });
+    let fileHandle = null;
+    if (window.showSaveFilePicker) {
+      try {
+        fileHandle = await window.showSaveFilePicker({
+          suggestedName: `${name}.${fmt}`,
+          types: [{
+            description: 'Video File',
+            accept: { [fmt === 'mp4' ? 'video/mp4' : 'video/webm']: [`.${fmt}`] },
+          }],
+        });
+      } catch (err) {
+        SR_Utils.showToast('Penyimpanan dibatalkan', 'warn');
+        return; // User cancelled
+      }
+    } else {
+      SR_Utils.showToast('Browser tidak mendukung direct-saving, menggunakan mode memori (Beresiko crash untuk durasi panjang)', 'warn');
+    }
+
+    RenderQueue.addJob({ resolution: res, fps, format: fmt, duration: dur, filename: name, quality, hwAccel, trimStart, trimEnd, fileHandle });
     SR_Utils.showToast('Ditambahkan ke antrian render!', 'success');
   }
 
   document.getElementById('btn-start-render').addEventListener('click', async () => {
-    if (RenderQueue.getQueue().length === 0) addCurrentConfigToQueue();
+    if (RenderQueue.getQueue().length === 0) await addCurrentConfigToQueue();
     await RenderQueue.runAll();
   });
   document.getElementById('btn-start-render-all').addEventListener('click', async () => {
@@ -863,6 +966,75 @@ document.addEventListener('DOMContentLoaded', () => {
   // Start preview loop
   CanvasRenderer.startPreview();
   SR_Utils.appendLog('[SpeedRender] Aplikasi siap digunakan! 🚀', 'success');
+  // ── PRESET SYSTEM ──────────────────────────────────────────────
+  window.PresetManager = {
+    save: () => {
+      const state = {};
+      document.querySelectorAll('#panel-left input, #panel-left select, #panel-left textarea').forEach(el => {
+        if (!el.id || el.type === 'file') return;
+        state[el.id] = el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value;
+      });
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state));
+      const dlAnchorElem = document.createElement('a');
+      dlAnchorElem.setAttribute("href", dataStr);
+      dlAnchorElem.setAttribute("download", "speedrender_preset.json");
+      dlAnchorElem.click();
+      SR_Utils.showToast('Preset berhasil disimpan', 'success');
+    },
+    load: (file) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const state = JSON.parse(e.target.result);
+          for (const id in state) {
+            const el = document.getElementById(id);
+            if (el) {
+              if (el.type === 'checkbox' || el.type === 'radio') {
+                el.checked = state[id];
+              } else {
+                el.value = state[id];
+              }
+              el.dispatchEvent(new Event('input', {bubbles: true}));
+              el.dispatchEvent(new Event('change', {bubbles: true}));
+            }
+          }
+          SR_Utils.showToast('Preset berhasil dimuat!', 'success');
+        } catch(err) {
+          SR_Utils.showToast('Gagal memuat preset: file rusak', 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+  };
+
+  document.getElementById('btn-save-preset')?.addEventListener('click', () => window.PresetManager.save());
+  document.getElementById('btn-load-preset')?.addEventListener('click', () => document.getElementById('input-load-preset')?.click());
+  document.getElementById('input-load-preset')?.addEventListener('change', (e) => {
+    if (e.target.files[0]) window.PresetManager.load(e.target.files[0]);
+    e.target.value = '';
+  });
+
+  window.addEventListener('timeline-clip-updated', (e) => {
+    const { track, id, clip } = e.detail;
+    // Update data di mesin sesuai track
+    if (track === 'subtitle') {
+       const subs = SubtitleEngine.subtitles;
+       const sub = subs.find(s => s.id === id);
+       if (sub) { sub.start = clip.start; sub.end = clip.end; SubtitleEngine.updateStyle(); }
+    } else if (track === 'overlay') {
+       const ovs = CanvasRenderer.getOverlays();
+       const ov = ovs.find(o => o.id === id);
+       if (ov) { ov.startTime = clip.start; ov.endTime = clip.end; }
+    } else if (track === 'audio') {
+       // Support trim untuk audio
+       const bufs = AudioEngine.audioBuffers;
+       const buf = bufs.find(b => b.id === id);
+       // Jika kita mau trimOffset
+       if (buf) { buf.trimStart = clip.start; buf.trimEnd = clip.end; }
+    }
+    // Render ulang tampilan kalau diperlukan
+  });
+
 });
 
 // ── GLOBAL HELPERS ───────────────────────────────────────────

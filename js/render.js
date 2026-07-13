@@ -25,6 +25,7 @@ const RenderQueue = (() => {
         filename: config.filename || `speedrender_${id}`,
         resolution: config.resolution || '1280x720',
         hwAccel: config.hwAccel || 'prefer-hardware', // BUG-I FIX: hwAccel tidak pernah disimpan ke config
+        fileHandle: config.fileHandle || null,
       },
       status: 'waiting',
       progress: 0,
@@ -125,11 +126,15 @@ const RenderQueue = (() => {
       renderQueueUI();
       updateStatPanel('Selesai ✅', 100, '—', '0:00', `${Math.round(job.config.duration * job.config.fps)} / ${Math.round(job.config.duration * job.config.fps)}`, job.config.format.toUpperCase());
 
-      SR_Utils.appendLog(`[Job] "${job.name}" selesai! Ukuran: ${SR_Utils.formatBytes(blob.size)}`, 'success');
+      if (blob) {
+        SR_Utils.appendLog(`[Job] "${job.name}" selesai! Ukuran: ${SR_Utils.formatBytes(blob.size)}`, 'success');
+        // Auto download if not streamed
+        downloadBlob(blob, `${job.config.filename}.${job.config.format}`);
+      } else {
+        SR_Utils.appendLog(`[Job] "${job.name}" selesai! (Tersimpan ke Disk)`, 'success');
+      }
+      
       SR_Utils.showToast(`"${job.name}" selesai dirender!`, 'success');
-
-      // Auto download
-      downloadBlob(blob, `${job.config.filename}.${job.config.format}`);
 
     } catch(err) {
       job.status = 'error';

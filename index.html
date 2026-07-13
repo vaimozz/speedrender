@@ -15,19 +15,21 @@
   <header id="app-header">
     <div class="header-left">
       <div class="app-logo">
-        <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-          <rect width="32" height="32" rx="8" fill="url(#logoGrad)"/>
-          <path d="M8 10 L20 16 L8 22Z" fill="white"/>
-          <path d="M20 10 L24 10 L24 22 L20 22Z" fill="white" opacity="0.7"/>
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="32" height="32" rx="10" fill="url(#logoGrad)"/>
+          <path d="M10.5 11C10.5 9.9 11.8 9.3 12.6 10.1L16.5 14L12.6 17.9C11.8 18.7 10.5 18.1 10.5 17V11Z" fill="white"/>
+          <path d="M17 11C17 9.9 18.3 9.3 19.1 10.1L23 14L19.1 17.9C18.3 18.7 17 18.1 17 17V11Z" fill="white" opacity="0.8"/>
+          <path d="M11 22L21 22" stroke="white" stroke-width="2.5" stroke-linecap="round" opacity="0.5"/>
           <defs>
-            <linearGradient id="logoGrad" x1="0" y1="0" x2="32" y2="32">
-              <stop offset="0%" stop-color="#7C3AED"/>
-              <stop offset="100%" stop-color="#2563EB"/>
+            <linearGradient id="logoGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#3B82F6"/>
+              <stop offset="50%" stop-color="#6366F1"/>
+              <stop offset="100%" stop-color="#8B5CF6"/>
             </linearGradient>
           </defs>
         </svg>
-        <span class="logo-text">SpeedRender</span>
-        <span class="logo-badge">BETA</span>
+        <span class="logo-text" style="font-weight: 800; letter-spacing: -0.5px; background: linear-gradient(90deg, #ffffff, #d1d5db); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">SpeedRender</span>
+        <span class="logo-badge" style="background: rgba(99, 102, 241, 0.2); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.3); font-weight: 700; padding: 2px 6px; border-radius: 6px; font-size: 11px;">V.1.0.0</span>
       </div>
       <div class="project-name-wrap">
         <input id="project-name" type="text" value="Proyek Baru" placeholder="Nama Proyek" />
@@ -37,6 +39,9 @@
       <div id="webcodes-status" class="status-badge"></div>
     </div>
     <div class="header-right">
+      <button id="btn-save-preset" class="btn-secondary" title="Simpan Preset">💾 Save</button>
+      <button id="btn-load-preset" class="btn-secondary" title="Muat Preset">📂 Load</button>
+      <input type="file" id="input-load-preset" accept=".json" hidden />
       <button id="btn-settings" class="btn-icon" title="Pengaturan">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
@@ -97,6 +102,32 @@
           <h3>🎬 Klip Media</h3>
           <div id="media-list" class="asset-list">
             <p class="empty-hint">Belum ada media. Import file di atas.</p>
+          </div>
+        </div>
+        <div class="panel-section">
+          <h3>🖼️ Pengaturan Slideshow</h3>
+          <div class="control-group">
+            <label class="toggle-label">
+              <input id="toggle-slideshow" type="checkbox" />
+              <span class="toggle"></span>
+              Aktifkan Slideshow
+            </label>
+          </div>
+          <div id="slideshow-opts" style="display:none; margin-top:10px;">
+            <div class="control-group">
+              <label>Durasi per Media (detik)</label>
+              <div class="slider-wrap">
+                <input id="slideshow-duration" type="range" min="1" max="60" value="5" />
+                <span id="slideshow-duration-val">5s</span>
+              </div>
+            </div>
+            <div class="control-group">
+              <label>Efek Transisi</label>
+              <select id="slideshow-transition" class="input-text">
+                <option value="fade">Fade</option>
+                <option value="cut">Cut (Langsung)</option>
+              </select>
+            </div>
           </div>
         </div>
       </div>
@@ -239,6 +270,15 @@
           <div class="btn-row mt-15">
             <button id="btn-generate-lyrics" class="btn-primary full-width">Generate Lirik Sekarang</button>
           </div>
+          <hr style="border-color: #374151; margin: 20px 0; border-style: solid; border-width: 1px 0 0 0;">
+          <div class="flex-title">
+            <h3>Cari Lirik dari LRCLIB</h3>
+          </div>
+          <div class="control-group mt-10">
+            <label>Judul Lagu / Artis</label>
+            <input type="text" id="lrclib-query" placeholder="Contoh: Numb Linkin Park" style="width: 100%; padding: 6px; border-radius: 4px; border: 1px solid #4B5563; background: #1F2937; color: white; margin-bottom: 8px;" />
+            <button id="btn-fetch-lrclib" class="btn-secondary full-width">Cari & Import Lirik</button>
+          </div>
           <p class="success-text mt-10" id="karaoke-ready-status" style="display:none; color: #10b981; font-weight: 500;">✓ Sukses! Teks berhasil dihasilkan.</p>
         </div>
 
@@ -279,6 +319,10 @@
               <option value="Pacifico" style="font-family: Pacifico;">Pacifico (Tegak Bersambung)</option>
               <option value="Montserrat" style="font-family: Montserrat;">Montserrat (Premium Sans)</option>
             </select>
+            <div style="margin-top:8px;">
+              <input type="file" id="input-custom-font" accept=".ttf,.otf,.woff,.woff2" hidden />
+              <button class="btn-secondary full-width" onclick="document.getElementById('input-custom-font').click()">+ Upload Custom Font</button>
+            </div>
           </div>
 
           <div class="control-group mt-15">
@@ -702,6 +746,13 @@
           </div>
           <div id="logo-settings" style="display:none">
             <div class="control-group">
+              <label>Waktu Tampil (Mulai - Selesai)</label>
+              <div style="display:flex; gap:8px;">
+                <input type="number" id="logo-start-time" placeholder="Mulai (detik)" value="0" min="0" style="flex:1; padding:6px; background:#1F2937; border:1px solid #4B5563; color:white; border-radius:4px;"/>
+                <input type="number" id="logo-end-time" placeholder="Selesai (0 = sampai akhir)" value="0" min="0" style="flex:1; padding:6px; background:#1F2937; border:1px solid #4B5563; color:white; border-radius:4px;"/>
+              </div>
+            </div>
+            <div class="control-group">
               <label>Ukuran Logo</label>
               <div class="slider-wrap">
                 <input id="logo-size" type="range" min="20" max="400" value="120" />
@@ -776,6 +827,48 @@
         </div>
       </div>
 
+      </div>
+
+      <!-- TAB: EFEK -->
+      <div class="tab-content" id="tab-efek">
+        <div class="panel-section">
+          <div class="efek-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 0-10 10c0 5.5 4.5 10 10 10 5.5 0 10-4.5 10-10 0-5.5-4.5-10-10-10zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z"/><path d="M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
+            <h3>🎨 Color Grading</h3>
+          </div>
+          <p class="box-hint mb-10">Penyesuaian warna ini hanya berlaku pada media Background.</p>
+          
+          <div class="control-group mt-10">
+            <label>Brightness (Kecerahan)</label>
+            <div class="slider-wrap"><input id="cg-brightness" type="range" min="0" max="200" value="100"/><span id="cg-brightness-val">100%</span></div>
+          </div>
+          <div class="control-group mt-10">
+            <label>Contrast (Kontras)</label>
+            <div class="slider-wrap"><input id="cg-contrast" type="range" min="0" max="200" value="100"/><span id="cg-contrast-val">100%</span></div>
+          </div>
+          <div class="control-group mt-10">
+            <label>Saturation (Saturasi)</label>
+            <div class="slider-wrap"><input id="cg-saturation" type="range" min="0" max="200" value="100"/><span id="cg-saturation-val">100%</span></div>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="efek-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><path d="M8 12h.01"/><path d="M16 12h.01"/><path d="M12 12h.01"/></svg>
+            <h3>🎬 Filter Kreatif</h3>
+          </div>
+          <div class="control-group mt-10">
+            <label>Pilih Filter Background</label>
+            <select id="cg-filter">
+              <option value="none">Tidak Ada (Normal)</option>
+              <option value="glitch">Glitch Effect</option>
+              <option value="vhs">VHS Retro</option>
+              <option value="rgb-split">RGB Split</option>
+              <option value="blur">Dynamic Blur</option>
+            </select>
+          </div>
+        </div>
+      </div>
 
     </aside>
 
@@ -862,6 +955,13 @@
             <option value="4:3">4:3 — Classic</option>
             <option value="21:9">21:9 — Cinematic</option>
           </select>
+        </div>
+        <div class="control-group" style="margin-top:10px;">
+          <label>Trim Render (Mulai - Selesai)</label>
+          <div style="display:flex; gap:8px;">
+            <input type="number" id="render-trim-start" placeholder="Mulai (s)" value="0" min="0" style="flex:1; padding:6px; background:#1F2937; border:1px solid #4B5563; color:white; border-radius:4px;"/>
+            <input type="number" id="render-trim-end" placeholder="Selesai (0=semua)" value="0" min="0" style="flex:1; padding:6px; background:#1F2937; border:1px solid #4B5563; color:white; border-radius:4px;"/>
+          </div>
         </div>
       </div>
       <div class="panel-section">

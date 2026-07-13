@@ -298,6 +298,7 @@ const SubtitleEngine = (() => {
   }
 
   // ── EXPORT SRT ────────────────────────────────────────────────
+  // ── EXPORT SRT ────────────────────────────────────────────────
   function exportSRT() {
     if (subtitles.length === 0) {
       SR_Utils.showToast('Belum ada subtitle untuk diekspor', 'warn');
@@ -318,6 +319,54 @@ const SubtitleEngine = (() => {
     SR_Utils.showToast('File SRT diunduh', 'success');
   }
 
+  // ── LRCLIB FETCH ──────────────────────────────────────────────
+  function importLRC(lrcText) {
+    const lines = lrcText.split('\n');
+    subtitles = [];
+    const timeRegex = /\[(\d{2}):(\d{2}\.\d{2})\]/;
+    let lastTime = 0;
+    let lastText = '';
+    for (const line of lines) {
+      const match = timeRegex.exec(line);
+      if (match) {
+        const min = parseInt(match[1]);
+        const sec = parseFloat(match[2]);
+        const time = min * 60 + sec;
+        const text = line.replace(timeRegex, '').trim();
+        if (lastText) {
+          subtitles.push({ id: SR_Utils.genId(), start: lastTime, end: time, text: lastText });
+        }
+        lastTime = time;
+        lastText = text;
+      }
+    }
+    if (lastText) {
+      subtitles.push({ id: SR_Utils.genId(), start: lastTime, end: lastTime + 5, text: lastText });
+    }
+    renderSubtitleList();
+    addSubtitleToTimeline();
+  }
+
+  async function fetchFromLRCLIB(query) {
+    try {
+      const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`);
+      const data = await res.json();
+      if (data && data.length > 0) {
+        const item = data.find(d => d.syncedLyrics);
+        if (item && item.syncedLyrics) {
+          importLRC(item.syncedLyrics);
+          SR_Utils.showToast('Lirik berhasil di-fetch dari LRCLIB', 'success');
+          return true;
+        }
+      }
+      SR_Utils.showToast('Lirik tidak ditemukan di LRCLIB', 'error');
+      return false;
+    } catch(err) {
+      SR_Utils.showToast('Gagal mem-fetch dari LRCLIB', 'error');
+      return false;
+    }
+  }
+
   return {
     transcribeWithGroq,
     updateCurrentSubtitle,
@@ -325,6 +374,7 @@ const SubtitleEngine = (() => {
     syncStyle,
     updateStyle,
     exportSRT,
+    fetchFromLRCLIB,
     get subtitles() { return subtitles; },
     get subStyle() { return subStyle; },
   };

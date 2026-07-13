@@ -11,8 +11,11 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       enableRemoteModule: false,
-      // Need this for some local file operations to work smoothly
-      webSecurity: false 
+      // BUG-016 FIX: webSecurity diaktifkan kembali untuk keamanan.
+      // allowFileAccessFromFileUrls digunakan agar file lokal tetap bisa diakses.
+      webSecurity: true,
+      allowFileAccessFromFileUrls: true,
+      webviewTag: false,
     },
     autoHideMenuBar: true, // Hide the default menu bar
     backgroundColor: '#0d0d1a',
@@ -20,6 +23,10 @@ function createWindow() {
 
   // Load the index.html of the app.
   mainWindow.loadFile('index.html');
+
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    require('fs').appendFileSync(path.join(__dirname, 'renderer-logs.txt'), `[CONSOLE] ${message} at ${sourceId}:${line}\n`);
+  });
 
   // Maximize by default
   mainWindow.maximize();

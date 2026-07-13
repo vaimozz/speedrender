@@ -19,10 +19,15 @@ const AudioEngine = (() => {
   let spectrumCtx = null;
   let beatCallbacks = [];
   let lastBeatTime = 0;
-  let beatSensitivity = 5;
+  let beatSensitivity = 5;  // 1-10
   let bpmData = {};         // id -> bpm
   let peakHistory = new Float32Array(128);
   let beatDecay = 0;
+  let engineLoopId = null;
+  
+  let globalStartOffset = 0; // Where in the total playlist we started playing
+  let contextTimeAtStart = 0;
+
   const FFT_SIZE = 2048;
 
   function ensureContext() {
@@ -35,8 +40,23 @@ const AudioEngine = (() => {
       gainNode.gain.value = 1.0;
       analyser.connect(gainNode);
       gainNode.connect(audioCtx.destination);
+
+      if (!engineLoopId) {
+        audioEngineLoop();
+      }
     }
     return audioCtx;
+  }
+
+  function audioEngineLoop() {
+    engineLoopId = requestAnimationFrame(audioEngineLoop);
+    if (!analyser || !isPlaying) return;
+    
+    const bufLen = analyser.frequencyBinCount;
+    const dataArr = new Uint8Array(bufLen);
+    analyser.getByteFrequencyData(dataArr);
+    
+    detectBeat(dataArr);
   }
 
   async function loadAudioFile(file) {
@@ -67,7 +87,23 @@ const AudioEngine = (() => {
 
   function setVolume(pct) {
     ensureContext();
-    gainNode.gain.value = pct / 100;
+    // BUG-015 FIX: Pastikan gainNode sudah ada sebelum akses property
+    if (gainNode) gainNode.gain.value = pct / 100;
+  }
+
+  let _isMuted = false;
+  let _savedVolume = 1.0;
+
+  function setMuted(muted) {
+    ensureContext();
+    if (!gainNode) return;
+    _isMuted = muted;
+    if (muted) {
+      _savedVolume = gainNode.gain.value;
+      gainNode.gain.value = 0;
+    } else {
+      gainNode.gain.value = _savedVolume;
+    }
   }
 
   function stopAll() {
@@ -76,38 +112,106 @@ const AudioEngine = (() => {
     isPlaying = false;
   }
 
-  function playFrom(audioId, offset = 0) {
+  function getTotalDuration() {
+    return audioBuffers.reduce((acc, a) => acc + a.duration, 0) || 0;
+  }
+
+  function getPlaylistLocalTime(globalOffset) {
+    if (audioBuffers.length === 0) return { idx: 0, localOffset: 0 };
+    let t = globalOffset;
+    const total = getTotalDuration();
+    if (t >= total) t = t % total; // Loop
+
+    let idx = 0;
+    while (idx < audioBuffers.length) {
+      if (t < audioBuffers[idx].duration) break;
+      t -= audioBuffers[idx].duration;
+      idx++;
+    }
+    if (idx >= audioBuffers.length) { idx = 0; t = 0; }
+    return { idx, localOffset: t };
+  }
+
+  function playFrom(globalOffset = 0) {
     if (audioBuffers.length === 0) return;
     stopAll();
     ensureContext();
-    const item = audioId ? audioBuffers.find(a => a.id === audioId) : audioBuffers[currentIndex];
-    if (!item) return;
+
+    const { idx, localOffset } = getPlaylistLocalTime(globalOffset);
+    currentIndex = idx;
+    const item = audioBuffers[idx];
+    
     const src = audioCtx.createBufferSource();
     src.buffer = item.buffer;
     src.connect(analyser);
-    src.start(0, offset);
+    src.start(0, localOffset);
     sourceNodes.push(src);
+    
     isPlaying = true;
-    startTime = audioCtx.currentTime - offset;
-    pauseOffset = 0;
-    src.onended = () => { /* chain to next if needed */ };
+    globalStartOffset = globalOffset;
+    contextTimeAtStart = audioCtx.currentTime;
+    pauseOffset = globalOffset;
+
+    src.onended = () => {
+      if (!isPlaying || !sourceNodes.includes(src)) return; // Stopped manually or another track playing
+      // Chain to next track automatically
+      const nextGlobalOffset = globalStartOffset + (audioCtx.currentTime - contextTimeAtStart);
+      playFrom(nextGlobalOffset);
+    };
   }
 
   function pause() {
     if (!isPlaying) return;
-    pauseOffset = audioCtx.currentTime - startTime;
+    pauseOffset = getCurrentTime();
     stopAll();
   }
 
   function resume() {
     if (isPlaying) return;
-    playFrom(null, pauseOffset);
+    playFrom(pauseOffset);
   }
 
   function getCurrentTime() {
     if (!audioCtx) return 0;
     if (!isPlaying) return pauseOffset;
-    return audioCtx.currentTime - startTime;
+    return globalStartOffset + (audioCtx.currentTime - contextTimeAtStart);
+  }
+
+  // ── OFFLINE AUDIO RENDERER (For Video Export) ───────────────────
+  async function generateOfflineMix(targetDurationSeconds) {
+    if (audioBuffers.length === 0 || targetDurationSeconds <= 0) return null;
+    
+    const sampleRate = audioBuffers[0].buffer.sampleRate;
+    const channels = audioBuffers[0].buffer.numberOfChannels || 2;
+    const length = Math.ceil(targetDurationSeconds * sampleRate);
+    
+    const offlineCtx = new OfflineAudioContext(channels, length, sampleRate);
+    
+    let currentTime = 0;
+    let idx = 0;
+
+    // BUG-003 FIX: Tambah guard jika audio duration === 0 untuk mencegah infinite loop
+    // Loop audios until targetDuration is reached
+    while (currentTime < targetDurationSeconds) {
+      const item = audioBuffers[idx % audioBuffers.length];
+      // Guard: skip audio dengan duration 0 atau invalid
+      if (!item.buffer || item.duration <= 0) {
+        idx++;
+        // Jika semua audio tidak valid, keluar dari loop
+        if (idx >= audioBuffers.length * 2) break;
+        continue;
+      }
+      const src = offlineCtx.createBufferSource();
+      src.buffer = item.buffer;
+      src.connect(offlineCtx.destination);
+      src.start(currentTime);
+      currentTime += item.duration;
+      idx++;
+    }
+
+    SR_Utils.appendLog(`[Audio] Merender OfflineMix: ${targetDurationSeconds} detik...`, 'info');
+    const renderedBuffer = await offlineCtx.startRendering();
+    return renderedBuffer;
   }
 
   // ── SPECTRUM VISUALIZER ───────────────────────────────────────
@@ -133,8 +237,6 @@ const AudioEngine = (() => {
       else if (style === 'wave') drawWave(dataArr, W, H, color);
       else if (style === 'circle') drawCircle(dataArr, W, H, color);
       else if (style === 'mirror') drawMirror(dataArr, W, H, color, gradColor2);
-
-      detectBeat(dataArr);
     }
     drawFrame();
   }
@@ -233,6 +335,14 @@ const AudioEngine = (() => {
 
   // ── BEAT DETECTION ────────────────────────────────────────────
   function detectBeat(freqData) {
+    detectBeatInternal(freqData, performance.now());
+  }
+
+  function detectBeatOffline(freqData, timeMs) {
+    detectBeatInternal(freqData, timeMs);
+  }
+
+  function detectBeatInternal(freqData, now) {
     const bass = freqData.slice(0, 10);
     const energy = bass.reduce((a, b) => a + b, 0) / bass.length;
     const histAvg = peakHistory.reduce((a, b) => a + b, 0) / peakHistory.length;
@@ -242,11 +352,11 @@ const AudioEngine = (() => {
     peakHistory.copyWithin(1, 0);
     peakHistory[0] = energy;
 
-    const now = performance.now();
     if (energy > threshold && energy > 60 && (now - lastBeatTime) > 300) {
       lastBeatTime = now;
       beatDecay = 1.0;
-      beatCallbacks.forEach(cb => cb({ energy, normalized: energy / 255, bpm: bpmData[currentAudioId()] }));
+      const curId = audioBuffers[currentIndex]?.id;
+      beatCallbacks.forEach(cb => cb({ energy, normalized: energy / 255, bpm: bpmData[curId] }));
     }
 
     // Decay
@@ -262,15 +372,115 @@ const AudioEngine = (() => {
     return audioBuffers[currentIndex]?.id;
   }
 
-  // ── REALTIME FREQ DATA (for canvas renderer) ──────────────────
-  function getFreqData() {
+  // ── FAST FOURIER TRANSFORM (For Offline Render) ────────────────
+  function miniFFT(re, im) {
+    const N = re.length;
+    let k = N, n;
+    const thetaT = Math.PI / N;
+    let phiT = thetaT;
+    while (k > 1) {
+      n = k;
+      k >>= 1;
+      phiT = thetaT * k;
+      for (let i = 0; i < N; i += n) {
+        for (let j = 0; j < k; j++) {
+          const wr = Math.cos(phiT * j);
+          const wi = -Math.sin(phiT * j);
+          const tr = re[i + j + k] * wr - im[i + j + k] * wi;
+          const ti = re[i + j + k] * wi + im[i + j + k] * wr;
+          re[i + j + k] = re[i + j] - tr;
+          im[i + j + k] = im[i + j] - ti;
+          re[i + j] += tr;
+          im[i + j] += ti;
+        }
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      let rev = 0;
+      for (let j = 0, x = i; j < Math.log2(N); j++, x >>= 1) rev = (rev << 1) | (x & 1);
+      if (rev > i) {
+        let t = re[i]; re[i] = re[rev]; re[rev] = t;
+        t = im[i]; im[i] = im[rev]; im[rev] = t;
+      }
+    }
+  }
+
+  let offlineSpectrumSmoothing = null;
+  let lastOfflineTime = -1;
+
+  function getOfflineFreqData(t) {
+    const binCount = FFT_SIZE / 2; // 1024 bins like realtime analyser
+    const arr = new Uint8Array(binCount); 
+    if (audioBuffers.length === 0) return arr;
+    const { idx, localOffset } = getPlaylistLocalTime(t);
+    const buf = audioBuffers[idx].buffer;
+    const sr = buf.sampleRate;
+    const startSample = Math.floor(localOffset * sr);
+    const N = FFT_SIZE; // FFT size 2048
+    if (startSample + N > buf.length) return arr;
+
+    const data = buf.getChannelData(0);
+    const re = new Float32Array(N);
+    const im = new Float32Array(N);
+    
+    // Apply Hanning window
+    for (let i = 0; i < N; i++) {
+      const multiplier = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (N - 1)));
+      re[i] = data[startSample + i] * multiplier;
+    }
+
+    miniFFT(re, im);
+
+    // Compute magnitude and scale to 0-255
+    for (let i = 0; i < binCount; i++) {
+      const mag = Math.sqrt(re[i]*re[i] + im[i]*im[i]);
+      // Normalize by N/2
+      const normalizedMag = mag / (N / 2);
+      const db = 20 * Math.log10(Math.max(normalizedMag, 1e-10));
+      // Map [-100, -30] to [0, 255]
+      let val = (db - (-100)) * (255 / ( -30 - (-100) ));
+      arr[i] = Math.min(255, Math.max(0, val));
+    }
+
+    // Apply smoothing like AnalyserNode (smoothingTimeConstant = 0.8)
+    if (!offlineSpectrumSmoothing || t < lastOfflineTime) {
+      offlineSpectrumSmoothing = new Float32Array(binCount);
+    }
+    lastOfflineTime = t;
+
+    for (let i = 0; i < binCount; i++) {
+      offlineSpectrumSmoothing[i] = offlineSpectrumSmoothing[i] * 0.8 + arr[i] * 0.2;
+      arr[i] = offlineSpectrumSmoothing[i];
+    }
+
+    return arr;
+  }
+
+  // ── REALTIME & OFFLINE FREQ DATA (for canvas renderer) ───────────
+  function getFreqData(t) {
+    if (t !== undefined) {
+      return getOfflineFreqData(t);
+    }
     if (!analyser) return new Uint8Array(0);
     const arr = new Uint8Array(analyser.frequencyBinCount);
     analyser.getByteFrequencyData(arr);
     return arr;
   }
 
-  function getWaveData() {
+  function getWaveData(t) {
+    if (t !== undefined) {
+      // Basic offline wave
+      const arr = new Uint8Array(256);
+      if (audioBuffers.length === 0) return arr;
+      const { idx, localOffset } = getPlaylistLocalTime(t);
+      const buf = audioBuffers[idx].buffer;
+      const startSample = Math.floor(localOffset * buf.sampleRate);
+      if (startSample + 256 <= buf.length) {
+        const data = buf.getChannelData(0);
+        for(let i=0; i<256; i++) arr[i] = 128 + data[startSample + i] * 128;
+      }
+      return arr;
+    }
     if (!analyser) return new Uint8Array(0);
     const arr = new Uint8Array(analyser.fftSize);
     analyser.getByteTimeDomainData(arr);
@@ -278,16 +488,16 @@ const AudioEngine = (() => {
   }
 
   return {
-    loadAudioFile, removeAudio, shuffleAudio, setVolume,
-    stopAll, playFrom, pause, resume, getCurrentTime,
-    startSpectrum, stopSpectrum,
-    onBeat, offBeat, getBeatDecay, setBeatSensitivity,
-    getFreqData, getWaveData,
+    loadAudioFile, removeAudio, shuffleAudio, setVolume, setMuted,
+    playFrom, pause, resume, stopAll, getCurrentTime, getTotalDuration,
+    startSpectrum, stopSpectrum, getFreqData, getWaveData, setBeatSensitivity,
+    onBeat, offBeat, getBeatDecay,
+    generateOfflineMix, detectBeatOffline,
     get audioBuffers() { return audioBuffers; },
+    get bpmData() { return bpmData; },
     get isPlaying() { return isPlaying; },
     get currentIndex() { return currentIndex; },
-    set currentIndex(v) { currentIndex = v; },
-    get bpmData() { return bpmData; },
+    get isMuted() { return _isMuted; }
   };
 })();
 

@@ -27,6 +27,11 @@ const CanvasRenderer = (() => {
   let beatColorShift = 0;
   let beatBlurVal = 0;
   let beatVignette = 0;
+  let beatInvert = 0;
+  let beatChromatic = 0;
+  let beatOldFilm = 0;
+  let beatGrayscale = 0;
+  let beatGlowBurst = 0;
 
   let logoEnabled = false;
   let logoBeatReactive = true;
@@ -49,6 +54,16 @@ const CanvasRenderer = (() => {
   let spectrumHeight = 0.35;   // fraction of canvas height
   let spectrumOpacity = 0.80;  // 0-1
   let spectrumGlow = true;
+
+  // Spectrum Custom Bounds & Interaction
+  let spectrumRect = { x: 0, y: 0.65, w: 1, h: 0.35 };
+  let isDraggingSpectrum = false;
+  let isResizingSpectrum = false;
+  let resizeHandle = null;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let initialRect = null;
+  let hoverState = null;
 
   // Particle system
   let particlesEnabled = false;
@@ -73,6 +88,141 @@ const CanvasRenderer = (() => {
     canvas = canvasEl;
     ctx = canvas.getContext('2d');
     setSize(1280, 720);
+    setupInteractions();
+  }
+
+  function getCanvasPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY
+    };
+  }
+
+  function getSpectrumPixelRect() {
+    const W = canvas.width;
+    const H = canvas.height;
+    if (spectrumPosition === 'custom') {
+      return { x: spectrumRect.x * W, y: spectrumRect.y * H, w: spectrumRect.w * W, h: spectrumRect.h * H };
+    } else {
+      const maxSpecH = H * spectrumHeight;
+      if (spectrumPosition === 'bottom') return { x: 0, y: H - maxSpecH, w: W, h: maxSpecH };
+      if (spectrumPosition === 'top') return { x: 0, y: 0, w: W, h: maxSpecH };
+      if (spectrumPosition === 'center') return { x: 0, y: H/2 - maxSpecH/2, w: W, h: maxSpecH };
+      if (spectrumPosition === 'full') return { x: 0, y: 0, w: W, h: H };
+    }
+    return {x:0, y:0, w:0, h:0};
+  }
+
+  function hitTest(x, y) {
+    if (!spectrumEnabled || window.Encoder?.isEncoding) return null;
+    const rect = getSpectrumPixelRect();
+    const handleSize = 20; 
+    
+    const isLeft = Math.abs(x - rect.x) < handleSize;
+    const isRight = Math.abs(x - (rect.x + rect.w)) < handleSize;
+    const isTop = Math.abs(y - rect.y) < handleSize;
+    const isBottom = Math.abs(y - (rect.y + rect.h)) < handleSize;
+    
+    if (isLeft && isTop) return 'nw';
+    if (isRight && isTop) return 'ne';
+    if (isLeft && isBottom) return 'sw';
+    if (isRight && isBottom) return 'se';
+    if (isLeft) return 'w';
+    if (isRight) return 'e';
+    if (isTop) return 'n';
+    if (isBottom) return 's';
+    
+    if (x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h) {
+      return 'move';
+    }
+    return null;
+  }
+
+  function onPointerDown(e) {
+    const pos = getCanvasPos(e);
+    const hit = hitTest(pos.x, pos.y);
+    if (hit) {
+      if (spectrumPosition !== 'custom') {
+        const pxRect = getSpectrumPixelRect();
+        spectrumRect = {
+          x: pxRect.x / canvas.width,
+          y: pxRect.y / canvas.height,
+          w: pxRect.w / canvas.width,
+          h: pxRect.h / canvas.height
+        };
+        spectrumPosition = 'custom';
+        
+        // Let app know if possible
+        if (window.app && window.app.setCustomSpectrumUI) window.app.setCustomSpectrumUI();
+      }
+      
+      dragStartX = pos.x;
+      dragStartY = pos.y;
+      initialRect = { ...spectrumRect };
+      
+      if (hit === 'move') {
+        isDraggingSpectrum = true;
+      } else {
+        isResizingSpectrum = true;
+        resizeHandle = hit;
+      }
+      e.preventDefault();
+    }
+  }
+
+  function onPointerMove(e) {
+    const pos = getCanvasPos(e);
+    
+    if (!isDraggingSpectrum && !isResizingSpectrum) {
+      hoverState = hitTest(pos.x, pos.y);
+      if (hoverState === 'move') canvas.style.cursor = 'move';
+      else if (hoverState === 'nw' || hoverState === 'se') canvas.style.cursor = 'nwse-resize';
+      else if (hoverState === 'ne' || hoverState === 'sw') canvas.style.cursor = 'nesw-resize';
+      else if (hoverState === 'n' || hoverState === 's') canvas.style.cursor = 'ns-resize';
+      else if (hoverState === 'e' || hoverState === 'w') canvas.style.cursor = 'ew-resize';
+      else canvas.style.cursor = 'default';
+      return;
+    }
+    
+    const dx = (pos.x - dragStartX) / canvas.width;
+    const dy = (pos.y - dragStartY) / canvas.height;
+    
+    if (isDraggingSpectrum) {
+      spectrumRect.x = initialRect.x + dx;
+      spectrumRect.y = initialRect.y + dy;
+    } else if (isResizingSpectrum) {
+      if (resizeHandle.includes('e')) spectrumRect.w = initialRect.w + dx;
+      if (resizeHandle.includes('w')) {
+        spectrumRect.x = initialRect.x + dx;
+        spectrumRect.w = initialRect.w - dx;
+      }
+      if (resizeHandle.includes('s')) spectrumRect.h = initialRect.h + dy;
+      if (resizeHandle.includes('n')) {
+        spectrumRect.y = initialRect.y + dy;
+        spectrumRect.h = initialRect.h - dy;
+      }
+      
+      if (spectrumRect.w < 0.05) { spectrumRect.x -= (0.05 - spectrumRect.w); spectrumRect.w = 0.05; }
+      if (spectrumRect.h < 0.05) { spectrumRect.y -= (0.05 - spectrumRect.h); spectrumRect.h = 0.05; }
+    }
+    e.preventDefault();
+  }
+
+  function onPointerUp(e) {
+    isDraggingSpectrum = false;
+    isResizingSpectrum = false;
+  }
+
+  function setupInteractions() {
+    canvas.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('mousemove', onPointerMove);
+    window.addEventListener('mouseup', onPointerUp);
+    canvas.addEventListener('touchstart', e => { if (e.touches.length > 0) onPointerDown(e.touches[0]); }, {passive: false});
+    window.addEventListener('touchmove', e => { if (e.touches.length > 0) onPointerMove(e.touches[0]); }, {passive: false});
+    window.addEventListener('touchend', onPointerUp);
   }
 
   function setSize(w, h) {
@@ -110,6 +260,11 @@ const CanvasRenderer = (() => {
         case 'color':    beatColorShift = strength; break;
         case 'blur':     beatBlurVal = strength * 6; break;
         case 'vignette': beatVignette = strength; break;
+        case 'invert':   beatInvert = strength; break;
+        case 'chromatic': beatChromatic = strength; break;
+        case 'old-film': beatOldFilm = strength; break;
+        case 'grayscale': beatGrayscale = strength; break;
+        case 'glow-burst': beatGlowBurst = strength; break;
       }
     }
 
@@ -163,6 +318,33 @@ const CanvasRenderer = (() => {
 
   // ── DRAW SINGLE FRAME ─────────────────────────────────────────
   function drawFrame(t = 0) {
+    const isEncoding = window.Encoder?.isEncoding;
+    if (isEncoding) {
+      if (window.AudioEngine && window.AudioEngine.detectBeatOffline) {
+        const data = window.AudioEngine.getFreqData(t);
+        window.AudioEngine.detectBeatOffline(data, t * 1000);
+      }
+      // Simulate 60fps updates for decay and particles during offline render
+      // Assuming render fps is usually 30, we run it twice to match preview speed
+      for (let k = 0; k < 2; k++) {
+        beatScale     = SR_Utils.lerp(beatScale, 1.0, 0.12);
+        beatFlash     = Math.max(0, beatFlash - 0.06);
+        beatShakeX    = SR_Utils.lerp(beatShakeX, 0, 0.25);
+        beatShakeY    = SR_Utils.lerp(beatShakeY, 0, 0.25);
+        beatColorShift= Math.max(0, beatColorShift - 0.04);
+        beatBlurVal   = Math.max(0, beatBlurVal - 0.3);
+        beatVignette  = Math.max(0, beatVignette - 0.04);
+        beatInvert    = Math.max(0, beatInvert - 0.08);
+        beatChromatic = Math.max(0, beatChromatic - 0.1);
+        beatOldFilm   = Math.max(0, beatOldFilm - 0.05);
+        beatGrayscale = Math.max(0, beatGrayscale - 0.1);
+        beatGlowBurst = Math.max(0, beatGlowBurst - 0.15);
+        logoScale     = SR_Utils.lerp(logoScale, 1.0, 0.14);
+        logoGlow      = Math.max(0, logoGlow - 1.5);
+        updateParticles();
+      }
+    }
+
     const W = canvas.width;
     const H = canvas.height;
     ctx.save();
@@ -170,10 +352,33 @@ const CanvasRenderer = (() => {
     // Beat: shake transform
     ctx.translate(beatShakeX, beatShakeY);
 
-    // CSS filter for brightness/contrast/saturation + blur
-    let filterStr = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
-    if (beatBlurVal > 0.1) filterStr += ` blur(${beatBlurVal.toFixed(1)}px)`;
-    ctx.filter = filterStr;
+    // CSS filter for brightness/contrast/saturation + blur + invert + old-film + grayscale + glow-burst
+    if (brightness !== 100 || contrast !== 100 || saturation !== 100 || beatBlurVal > 0.1 || beatInvert > 0.01 || beatOldFilm > 0.01 || beatGrayscale > 0.01 || beatGlowBurst > 0.01) {
+      let filterStr = '';
+      
+      let b = brightness, c = contrast, s = saturation;
+      if (beatGlowBurst > 0.01) b += beatGlowBurst * 100;
+      if (beatOldFilm > 0.01) {
+        filterStr += `sepia(${Math.round(beatOldFilm * 80)}%) `;
+        s = Math.max(0, s - beatOldFilm * 50);
+      }
+      if (beatGrayscale > 0.01) {
+        filterStr += `grayscale(${Math.round(beatGrayscale * 100)}%) `;
+      }
+      
+      if (b !== 100 || c !== 100 || s !== 100) {
+        filterStr += `brightness(${b}%) contrast(${c}%) saturate(${s}%) `;
+      }
+      if (beatBlurVal > 0.1) {
+        filterStr += `blur(${beatBlurVal.toFixed(1)}px) `;
+      }
+      if (beatInvert > 0.01) {
+        filterStr += `invert(${Math.round(beatInvert * 100)}%) `;
+      }
+      ctx.filter = filterStr.trim();
+    } else {
+      ctx.filter = 'none';
+    }
 
     // Beat: zoom
     if (beatScale !== 1.0) {
@@ -187,7 +392,30 @@ const CanvasRenderer = (() => {
     ctx.fillRect(0, 0, W, H);
 
     if (mediaSrc) {
-      drawMedia(W, H);
+      if (beatChromatic > 0.05) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.filter = 'sepia(1) hue-rotate(-50deg) saturate(3)';
+        ctx.translate(-beatChromatic * 15, 0);
+        drawMedia(W, H);
+        ctx.filter = 'sepia(1) hue-rotate(50deg) saturate(3)';
+        ctx.translate(beatChromatic * 30, 0);
+        drawMedia(W, H);
+        ctx.restore();
+        ctx.globalAlpha = 1.0 - beatChromatic * 0.6;
+        drawMedia(W, H);
+        ctx.globalAlpha = 1.0;
+      } else {
+        drawMedia(W, H);
+      }
+      
+      // Old Film scratches
+      if (beatOldFilm > 0.05) {
+        if (Math.random() < beatOldFilm) {
+          ctx.fillStyle = `rgba(0,0,0,${beatOldFilm * 0.5})`;
+          ctx.fillRect(Math.random() * W, 0, 1 + Math.random() * 3, H);
+        }
+      }
     } else {
       drawEmptyBg(W, H);
     }
@@ -225,7 +453,7 @@ const CanvasRenderer = (() => {
 
     // ── Spectrum visualizer ──
     if (spectrumEnabled) {
-      drawSpectrum(W, H);
+      drawSpectrum(W, H, t);
     }
 
     // ── Text items ──
@@ -352,52 +580,80 @@ const CanvasRenderer = (() => {
   }
 
   // ── SPECTRUM ON CANVAS ────────────────────────────────────────
-  function drawSpectrum(W, H) {
-    // Generate dummy data if no audio loaded (for preview)
+  function drawSpectrum(W, H, t) {
     let data;
     if (window.AudioEngine) {
-      data = AudioEngine.getFreqData();
+      // FIX SPECTRUM: Saat preview real-time, gunakan live analyser (tanpa argumen t)
+      // agar spektrum bergerak sinkron dengan audio yang sedang diputar.
+      // Offline FFT (dengan t) hanya digunakan saat Encoder sedang merender frame-by-frame.
+      const isEncoding = window.Encoder?.isEncoding;
+      data = isEncoding
+        ? window.AudioEngine.getFreqData(t)      // offline FFT untuk render
+        : window.AudioEngine.getFreqData();       // live analyser untuk preview
     }
     // If no real data, create animated demo bars
     if (!data || data.length === 0) {
       data = new Uint8Array(128);
-      const t = performance.now() / 1000;
+      const demoT = performance.now() / 1000;
       for (let i = 0; i < 128; i++) {
-        data[i] = Math.abs(Math.sin(t * 2 + i * 0.15) * 120 + Math.sin(t * 3.7 + i * 0.3) * 60 + 40);
+        data[i] = Math.abs(Math.sin(demoT * 2 + i * 0.15) * 120 + Math.sin(demoT * 3.7 + i * 0.3) * 60 + 40);
       }
     }
 
+
     const barCount = Math.floor(data.length / 3);
-    const maxSpecH = H * spectrumHeight;
     const alpha = spectrumOpacity;
+
+    let sX = 0;
+    let sY = H - (H * spectrumHeight);
+    let sW = W;
+    let sH = H * spectrumHeight;
+
+    if (spectrumPosition === 'custom') {
+      sX = spectrumRect.x * W;
+      sY = spectrumRect.y * H;
+      sW = spectrumRect.w * W;
+      sH = spectrumRect.h * H;
+    } else {
+      if (spectrumPosition === 'top') sY = 0;
+      else if (spectrumPosition === 'center') sY = H/2 - sH/2;
+      else if (spectrumPosition === 'full') { sY = 0; sH = H; }
+    }
 
     ctx.save();
 
+    if ((isDraggingSpectrum || isResizingSpectrum || hoverState) && spectrumEnabled && !window.Encoder?.isEncoding) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sX, sY, sW, sH);
+      ctx.setLineDash([]);
+      
+      const hS = 10;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(sX - hS/2, sY - hS/2, hS, hS); 
+      ctx.fillRect(sX + sW - hS/2, sY - hS/2, hS, hS); 
+      ctx.fillRect(sX - hS/2, sY + sH - hS/2, hS, hS); 
+      ctx.fillRect(sX + sW - hS/2, sY + sH - hS/2, hS, hS); 
+    }
+
     if (spectrumStyle === 'bars') {
-      const barW = W / barCount;
+      const barW = sW / barCount;
+      const grad = ctx.createLinearGradient(0, sY + sH, 0, sY);
+      grad.addColorStop(0, spectrumColor);
+      grad.addColorStop(1, '#2563EB');
+      ctx.fillStyle = grad;
+
       for (let i = 0; i < barCount; i++) {
         const val = data[i] / 255;
-        const bH = Math.max(2, val * maxSpecH);
-        const x = i * barW;
-        const grad = ctx.createLinearGradient(0, H, 0, H - maxSpecH);
-        grad.addColorStop(0, spectrumColor);
-        grad.addColorStop(1, '#2563EB');
-        ctx.fillStyle = grad;
+        const bH = Math.max(2, val * sH);
+        const x = sX + i * barW;
         ctx.globalAlpha = alpha;
         if (spectrumGlow) {
           ctx.shadowBlur = 6;
           ctx.shadowColor = spectrumColor;
         }
-        if (spectrumPosition === 'bottom') {
-          ctx.fillRect(x, H - bH, barW - 1, bH);
-        } else if (spectrumPosition === 'top') {
-          ctx.fillRect(x, 0, barW - 1, bH);
-        } else if (spectrumPosition === 'center') {
-          ctx.fillRect(x, H/2 - bH/2, barW - 1, bH);
-        } else { // full
-          ctx.fillRect(x, H - bH, barW - 1, bH);
-          ctx.fillRect(x, 0, barW - 1, bH);
-        }
+        ctx.fillRect(x, sY + sH - bH, barW - 1, bH);
       }
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
@@ -408,32 +664,26 @@ const CanvasRenderer = (() => {
       ctx.lineWidth = 3;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 14; ctx.shadowColor = spectrumColor; }
-      const sliceW = W / data.length;
-      const baseY = spectrumPosition === 'top' ? maxSpecH
-                  : spectrumPosition === 'center' ? H / 2
-                  : H - 4;
+      const sliceW = sW / data.length;
       for (let i = 0; i < data.length; i++) {
-        const amp = (data[i] / 255) * maxSpecH;
-        const y = spectrumPosition === 'top' ? amp
-                : spectrumPosition === 'center' ? H/2 - amp/2
-                : H - amp;
-        if (i === 0) ctx.moveTo(0, y); else ctx.lineTo(i * sliceW, y);
+        const amp = (data[i] / 255) * sH;
+        const y = sY + sH - amp;
+        if (i === 0) ctx.moveTo(sX, y); else ctx.lineTo(sX + i * sliceW, y);
       }
       ctx.stroke();
       ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
 
     } else if (spectrumStyle === 'circle') {
-      const cx = W/2, cy = H/2;
-      const baseR = Math.min(W, H) * (spectrumHeight * 0.4 + 0.1);
+      const cx = sX + sW/2, cy = sY + sH/2;
+      const baseR = Math.min(sW, sH) * 0.2;
       ctx.strokeStyle = spectrumColor;
       ctx.lineWidth = 2;
       ctx.globalAlpha = alpha;
       if (spectrumGlow) { ctx.shadowBlur = 16; ctx.shadowColor = spectrumColor; }
-      const step = 360 / Math.min(data.length, 256);
       for (let i = 0; i < 256; i++) {
         const angle = (i / 256) * Math.PI * 2 - Math.PI / 2;
-        const len = (data[Math.floor(i * data.length / 256)] / 255) * maxSpecH * 0.6;
+        const len = (data[Math.floor(i * data.length / 256)] / 255) * sH * 0.4;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(angle)*baseR, cy + Math.sin(angle)*baseR);
         ctx.lineTo(cx + Math.cos(angle)*(baseR+len), cy + Math.sin(angle)*(baseR+len));
@@ -443,24 +693,270 @@ const CanvasRenderer = (() => {
       ctx.globalAlpha = 1;
 
     } else if (spectrumStyle === 'mirror') {
-      const barW = W / barCount;
-      const half = spectrumPosition === 'top' ? maxSpecH
-                 : spectrumPosition === 'bottom' ? H - maxSpecH
-                 : H / 2;
+      const barW = sW / barCount;
+      const half = sY + sH / 2;
       if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
+      
+      const grad = ctx.createLinearGradient(0, sY, 0, sY + sH);
+      grad.addColorStop(0, spectrumColor);
+      grad.addColorStop(0.5, '#2563EB');
+      grad.addColorStop(1, spectrumColor);
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = alpha;
+
       for (let i = 0; i < barCount; i++) {
         const val = data[i] / 255;
-        const bH = Math.max(2, val * maxSpecH * 0.7);
-        const grad = ctx.createLinearGradient(0, half-bH, 0, half+bH);
-        grad.addColorStop(0, spectrumColor);
-        grad.addColorStop(0.5, '#2563EB');
-        grad.addColorStop(1, spectrumColor);
-        ctx.fillStyle = grad;
-        ctx.globalAlpha = alpha;
-        ctx.fillRect(i * barW, half - bH, barW - 1, bH * 2);
+        const bH = Math.max(2, val * (sH/2));
+        ctx.fillRect(sX + i * barW, half - bH, barW - 1, bH * 2);
       }
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
+
+    } else if (spectrumStyle === 'dots') {
+      const dotRadius = Math.max(2, (sW / barCount) * 0.4);
+      const gap = sW / barCount;
+      ctx.fillStyle = spectrumColor;
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
+      
+      for (let i = 0; i < barCount; i++) {
+        const val = data[i] / 255;
+        const yOffset = val * sH;
+        ctx.beginPath();
+        ctx.arc(sX + i * gap + gap/2, sY + sH - yOffset - dotRadius, dotRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+
+    } else if (spectrumStyle === 'lines') {
+      const gap = sW / barCount;
+      ctx.strokeStyle = spectrumColor;
+      ctx.lineWidth = Math.max(1, gap * 0.3);
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
+      
+      ctx.beginPath();
+      for (let i = 0; i < barCount; i++) {
+        const val = data[i] / 255;
+        const bH = val * sH;
+        const x = sX + i * gap + gap/2;
+        ctx.moveTo(x, sY + sH);
+        ctx.lineTo(x, sY + sH - bH);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+      
+    } else if (spectrumStyle === 'double-wave') {
+      ctx.beginPath();
+      ctx.strokeStyle = spectrumColor;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
+      const sliceW = sW / data.length;
+      for (let i = 0; i < data.length; i++) {
+        const amp = (data[i] / 255) * (sH / 2);
+        const y = sY + sH/2 - amp;
+        if (i === 0) ctx.moveTo(sX, y); else ctx.lineTo(sX + i * sliceW, y);
+      }
+      ctx.stroke();
+      ctx.beginPath();
+      for (let i = 0; i < data.length; i++) {
+        const amp = (data[i] / 255) * (sH / 2);
+        const y = sY + sH/2 + amp;
+        if (i === 0) ctx.moveTo(sX, y); else ctx.lineTo(sX + i * sliceW, y);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
+
+    } else if (spectrumStyle === 'blocks') {
+      const barW = sW / barCount;
+      const blockH = Math.max(2, sH / 10);
+      const gap = Math.max(1, blockH * 0.2);
+      ctx.fillStyle = spectrumColor;
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 6; ctx.shadowColor = spectrumColor; }
+      
+      for (let i = 0; i < barCount; i++) {
+        const val = data[i] / 255;
+        const blocks = Math.max(1, Math.floor((val * sH) / (blockH + gap)));
+        const x = sX + i * barW;
+        for (let j = 0; j < blocks; j++) {
+          ctx.fillRect(x, sY + sH - (j + 1) * (blockH + gap), barW - 2, blockH);
+        }
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+
+    } else if (spectrumStyle === 'hollow-bars') {
+      const barW = sW / barCount;
+      ctx.strokeStyle = spectrumColor;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 6; ctx.shadowColor = spectrumColor; }
+      
+      for (let i = 0; i < barCount; i++) {
+        const val = data[i] / 255;
+        const bH = Math.max(2, val * sH);
+        const x = sX + i * barW;
+        ctx.strokeRect(x, sY + sH - bH, barW - 2, bH);
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+
+    } else if (spectrumStyle === 'dash') {
+      const barW = sW / barCount;
+      ctx.fillStyle = spectrumColor;
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
+      
+      for (let i = 0; i < barCount; i++) {
+        const val = data[i] / 255;
+        const bH = val * sH;
+        const x = sX + i * barW;
+        ctx.fillRect(x, sY + sH - bH, barW - 2, Math.max(2, sH * 0.05));
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+
+    } else if (spectrumStyle === 'radial-bars') {
+      const cx = sX + sW/2, cy = sY + sH/2;
+      const baseR = Math.min(sW, sH) * 0.15;
+      ctx.strokeStyle = spectrumColor;
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
+      
+      const bars = Math.min(data.length, 128);
+      for (let i = 0; i < bars; i++) {
+        const angle = (i / bars) * Math.PI * 2 - Math.PI / 2;
+        const val = data[Math.floor(i * data.length / bars)] / 255;
+        const len = val * sH * 0.35;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(angle)*baseR, cy + Math.sin(angle)*baseR);
+        ctx.lineTo(cx + Math.cos(angle)*(baseR+len), cy + Math.sin(angle)*(baseR+len));
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+
+    } else if (spectrumStyle === 'pulse') {
+      const cx = sX + sW/2, cy = sY + sH/2;
+      let sum = 0;
+      for(let i=0; i<data.length; i++) sum += data[i];
+      const avg = sum / data.length / 255;
+      
+      const r = Math.min(sW, sH) * 0.1 + (avg * Math.min(sW, sH) * 0.3);
+      
+      ctx.fillStyle = spectrumColor;
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 30; ctx.shadowColor = spectrumColor; }
+      
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+
+    } else if (spectrumStyle === 'curves') {
+      ctx.beginPath();
+      ctx.strokeStyle = spectrumColor;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 14; ctx.shadowColor = spectrumColor; }
+      
+      const sliceW = sW / data.length;
+      let prevX = sX, prevY = sY + sH - ((data[0] / 255) * sH);
+      ctx.moveTo(prevX, prevY);
+      
+      for (let i = 1; i < data.length; i++) {
+        const x = sX + i * sliceW;
+        const y = sY + sH - ((data[i] / 255) * sH);
+        const xc = (prevX + x) / 2;
+        const yc = (prevY + y) / 2;
+        ctx.quadraticCurveTo(prevX, prevY, xc, yc);
+        prevX = x; prevY = y;
+      }
+      ctx.lineTo(prevX, prevY);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
+
+    } else if (spectrumStyle === 'star') {
+      const cx = sX + sW/2, cy = sY + sH/2;
+      const points = 5;
+      
+      let sum = 0;
+      for(let i=0; i<data.length; i++) sum += data[i];
+      const avg = sum / data.length / 255;
+      
+      const outerR = Math.min(sW, sH) * 0.2 + (avg * Math.min(sW, sH) * 0.3);
+      const innerR = outerR * 0.4;
+      
+      ctx.strokeStyle = spectrumColor;
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 20; ctx.shadowColor = spectrumColor; }
+      
+      ctx.beginPath();
+      for (let i = 0; i < points * 2; i++) {
+        const r = (i % 2 === 0) ? outerR : innerR;
+        const angle = (i * Math.PI) / points - Math.PI / 2;
+        const x = cx + Math.cos(angle) * r;
+        const y = cy + Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
+
+    } else if (spectrumStyle === 'double-dash') {
+      const barW = sW / barCount;
+      ctx.fillStyle = spectrumColor;
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
+      
+      for (let i = 0; i < barCount; i++) {
+        const val = data[i] / 255;
+        const bH = val * (sH/2);
+        const x = sX + i * barW;
+        ctx.fillRect(x, sY + sH/2 - bH, barW - 2, Math.max(2, sH * 0.03));
+        ctx.fillRect(x, sY + sH/2 + bH, barW - 2, Math.max(2, sH * 0.03));
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+
+    } else if (spectrumStyle === 'steps') {
+      ctx.beginPath();
+      ctx.strokeStyle = spectrumColor;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
+      
+      const sliceW = sW / barCount;
+      let currentX = sX;
+      for (let i = 0; i < barCount; i++) {
+        const val = data[i] / 255;
+        const y = sY + sH - (val * sH);
+        
+        if (i === 0) {
+          ctx.moveTo(currentX, y);
+        } else {
+          ctx.lineTo(currentX, y);
+        }
+        ctx.lineTo(currentX + sliceW, y);
+        currentX += sliceW;
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
     }
 
     ctx.restore();
@@ -479,11 +975,14 @@ const CanvasRenderer = (() => {
     if (animIn === 'slide-up' && age < 0.4) ty -= (1 - age/0.4) * 40;
     if (animIn === 'slide-left' && age < 0.4) tx -= (1 - age/0.4) * 60;
     if (animIn === 'zoom' && age < 0.4) {
+      // BUG-012 FIX: Simpan ctx.save() dan pastikan di-restore setelah scale
+      // Sebelumnya save() tanpa restore() menyebabkan transform terakumulasi
       ctx.save();
       const s = 0.5 + (age/0.4)*0.5;
       ctx.translate(tx, ty);
       ctx.scale(s, s);
       ctx.translate(-tx, -ty);
+      ctx.restore(); // Restore transform zoom, lanjutkan dengan ctx.save() di bawah
     }
 
     ctx.save();
@@ -534,7 +1033,8 @@ const CanvasRenderer = (() => {
 
   // ── SUBTITLE ─────────────────────────────────────────────────
   function drawSubtitle(sub, W, H) {
-    const { text, style, size, color, position } = sub;
+    if (sub.active === false) return;
+    const { text, style, size, color, position, posY } = sub;
     const fontSize = size || 36;
     ctx.save();
     ctx.font = `bold ${fontSize}px Inter, sans-serif`;
@@ -544,7 +1044,9 @@ const CanvasRenderer = (() => {
     const metrics = ctx.measureText(text);
     const pad = fontSize * 0.3;
     const x = W / 2;
-    const y = position === 'top' ? fontSize * 2 : H - fontSize;
+    let y = H - fontSize; // default bottom
+    if (posY === 'top') y = fontSize * 2;
+    if (posY === 'middle') y = H / 2;
 
     if (style === 'box' || style === 'box-blur') {
       ctx.fillStyle = style === 'box-blur' ? 'rgba(0,0,0,0.65)' : 'rgba(0,0,0,0.82)';
@@ -624,7 +1126,7 @@ const CanvasRenderer = (() => {
       beatDemoInterval = null;
       // Reset all beat states
       beatScale = 1.0; beatFlash = 0; beatShakeX = 0; beatShakeY = 0;
-      beatColorShift = 0; beatBlurVal = 0; beatVignette = 0;
+       beatColorShift = 0; beatBlurVal = 0; beatVignette = 0; beatInvert = 0; beatChromatic = 0; beatOldFilm = 0; beatGrayscale = 0; beatGlowBurst = 0;
     }
   }
   function setLogo(imgEl, config) {
@@ -758,6 +1260,9 @@ const CanvasRenderer = (() => {
     ctx.restore();
   }
 
+  // BUG-009 FIX: Simpan ID interval partikel agar bisa di-clearInterval
+  let particleDemoIntervalId = null;
+
   function setParticles(enabled, type, count, color, beatSync) {
     particlesEnabled = enabled;
     particleConfig = {
@@ -767,13 +1272,21 @@ const CanvasRenderer = (() => {
       beatSync: beatSync !== false,
     };
     if (enabled) initParticles();
-    else particleSystem = [];
+    else {
+      particleSystem = [];
+      // Bersihkan interval demo yang lama
+      if (particleDemoIntervalId) {
+        clearInterval(particleDemoIntervalId);
+        particleDemoIntervalId = null;
+      }
+    }
 
     // Demo interval for particles without audio
     if (enabled) {
-      if (!beatDemoInterval && !beatBgEnabled) {
-        // lightweight demo: just burst occasionally
-        setInterval(() => {
+      // Bersihkan interval lama sebelum buat yang baru
+      if (particleDemoIntervalId) clearInterval(particleDemoIntervalId);
+      if (!beatBgEnabled) {
+        particleDemoIntervalId = setInterval(() => {
           if (!window.AudioEngine?.isPlaying && particlesEnabled && particleConfig.beatSync) {
             burstParticles(5);
           }

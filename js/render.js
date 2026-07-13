@@ -84,6 +84,16 @@ const RenderQueue = (() => {
       CanvasRenderer.setSize(job.config.width, job.config.height);
     }
 
+    // OPTIMASI: Hentikan spectrum analyser selama rendering
+    // untuk membebaskan CPU dari overhead Web Audio processing
+    if (window.AudioEngine?.stopSpectrum) {
+      AudioEngine.stopSpectrum();
+    }
+    // Pause audio preview selama render (audio akan di-encode offline)
+    if (window.AudioEngine?.isPlaying) {
+      AudioEngine.pause();
+    }
+
     const onProgress = (p) => {
       job.progress = p.percent;
       renderQueueUI();

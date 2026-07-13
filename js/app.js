@@ -16,6 +16,32 @@ document.addEventListener('DOMContentLoaded', () => {
   // Register beat callback — canvas visual effects
   AudioEngine.onBeat(beatData => {
     CanvasRenderer.onBeatHit(beatData);
+
+    // BUG-006 FIX: Konsolidasikan SEMUA onBeat logic ke SATU callback
+    // (sebelumnya ada 2 callback terpisah yang terakumulasi setiap reload)
+
+    // Update BPM display
+    const bpmEl = document.getElementById('bpm-live');
+    if (bpmEl && AudioEngine.audioBuffers.length > 0) {
+      const curId = AudioEngine.audioBuffers[AudioEngine.currentIndex]?.id;
+      if (curId && AudioEngine.bpmData[curId]) {
+        bpmEl.textContent = AudioEngine.bpmData[curId];
+      }
+    }
+    // Pulse the BPM display
+    const pulse = document.getElementById('bpm-pulse');
+    if (pulse) {
+      pulse.classList.remove('active');
+      void pulse.offsetWidth; // force reflow
+      pulse.classList.add('active');
+    }
+    // Pulse the active beat card
+    const activeCard = document.querySelector('.beat-effect-card.active');
+    if (activeCard) {
+      activeCard.classList.remove('beating');
+      void activeCard.offsetWidth;
+      activeCard.classList.add('beating');
+    }
   });
 
 
@@ -26,6 +52,30 @@ document.addEventListener('DOMContentLoaded', () => {
     Timeline.setCurrentTime(t);
     CanvasRenderer.setCurrentTime(t);
     SubtitleEngine.updateCurrentSubtitle(t);
+  });
+
+  // ── UI WIRING (Pills & Inputs) ───────────────────────────────
+  document.querySelectorAll('.pill-group').forEach(group => {
+    group.querySelectorAll('.pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        group.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+      });
+    });
+  });
+
+  // Sync color pickers with hex inputs
+  document.querySelectorAll('.color-picker-row').forEach(row => {
+    const colorInput = row.querySelector('input[type="color"]');
+    const hexInput = row.querySelector('.hex-input');
+    if (colorInput && hexInput) {
+      colorInput.addEventListener('input', e => hexInput.value = e.target.value);
+      hexInput.addEventListener('change', e => {
+        let val = e.target.value;
+        if (!val.startsWith('#')) val = '#' + val;
+        colorInput.value = val;
+      });
+    }
   });
 
   // ── TAB SWITCHING ────────────────────────────────────────────
@@ -75,7 +125,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <div class="asset-item" data-id="${item.id}">
         <div class="asset-item-thumb">${item.type === 'video' ? '🎬' : '🖼️'}</div>
         <div class="asset-item-info">
-          <div class="asset-item-name">${item.name}</div>
+          <div class="asset-item-name">${SR_Utils.escapeHtml(item.name)}</div>
           <div class="asset-item-meta">${item.type}</div>
         </div>
         <button class="asset-item-del" data-del="${item.id}">✕</button>
@@ -120,6 +170,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       vid.load();
     } else {
+      window._previewVideo = null; // Fix: clear old video ref
       const img = new Image();
       img.onload = () => {
         CanvasRenderer.setMediaSource('image', img);
@@ -146,7 +197,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderAudioList();
         Timeline.addClip('audio', { id: item.id, name: item.name, start: 0, end: item.duration });
         if (AudioEngine.audioBuffers.length === 1) {
-          updateAudioDuration(item.duration);
+          updateAudioDuration();
         }
       } catch(err) {
         SR_Utils.showToast('Gagal memuat audio: ' + err.message, 'error');
@@ -166,7 +217,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <div class="asset-item ${AudioEngine.currentIndex === i ? 'active' : ''}" data-id="${item.id}">
         <div class="asset-item-thumb">🎵</div>
         <div class="asset-item-info">
-          <div class="asset-item-name">${item.name}</div>
+          <div class="asset-item-name">${SR_Utils.escapeHtml(item.name)}</div>
           <div class="asset-item-meta">${SR_Utils.formatTime(item.duration)} • BPM: ${AudioEngine.bpmData[item.id] || '—'}</div>
         </div>
         <button class="asset-item-del" data-del="${item.id}">✕</button>
@@ -182,8 +233,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function updateAudioDuration(dur) {
-    if (!window._previewVideo) {
+  function updateAudioDuration() {
+    if (!window._previewVideo && window.AudioEngine) {
+      const dur = AudioEngine.getTotalDuration();
       Timeline.setDuration(dur);
       document.getElementById('canvas-duration').textContent = `Durasi: ${SR_Utils.formatTime(dur)}`;
     }
@@ -229,6 +281,17 @@ document.addEventListener('DOMContentLoaded', () => {
       updateSpectrum();
     });
   });
+  
+  window.app = window.app || {};
+  window.app.setCustomSpectrumUI = () => {
+    const customBtn = document.querySelector('[data-specpos="custom"]');
+    if (customBtn) {
+      customBtn.closest('.btn-group')?.querySelectorAll('.btn-align').forEach(b => b.classList.remove('active'));
+      customBtn.classList.add('active');
+    }
+    const sel = document.getElementById('spectrum-position');
+    if (sel) sel.value = 'custom';
+  };
 
   ['spectrum-color'].forEach(id => {
     document.getElementById(id)?.addEventListener('input', updateSpectrum);
@@ -292,30 +355,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ── BPM PULSE ANIMATION ────────────────────────────────────────
-  AudioEngine.onBeat(beatData => {
-    // Update BPM display
-    const bpmEl = document.getElementById('bpm-live');
-    if (bpmEl && AudioEngine.audioBuffers.length > 0) {
-      const curId = AudioEngine.audioBuffers[AudioEngine.currentIndex]?.id;
-      if (curId && AudioEngine.bpmData[curId]) {
-        bpmEl.textContent = AudioEngine.bpmData[curId];
-      }
-    }
-    // Pulse the BPM display
-    const pulse = document.getElementById('bpm-pulse');
-    if (pulse) {
-      pulse.classList.remove('active');
-      void pulse.offsetWidth; // force reflow
-      pulse.classList.add('active');
-    }
-    // Pulse the active beat card
-    const activeCard = document.querySelector('.beat-effect-card.active');
-    if (activeCard) {
-      activeCard.classList.remove('beating');
-      void activeCard.offsetWidth;
-      activeCard.classList.add('beating');
-    }
-  });
+  // BUG-006 FIX: Callback BPM pulse sudah dipindahkan ke dalam satu onBeat callback
+  // di bagian INIT di atas — tidak perlu daftar lagi di sini.
 
   // ── PARTICLE TOGGLE ────────────────────────────────────────────
   function updateParticles() {
@@ -349,27 +390,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
   // ── TEXT ─────────────────────────────────────────────────────
-  document.getElementById('btn-add-text').addEventListener('click', () => {
-    const item = OverlayManager.addTextItem({ text: 'Teks Baru', y: 0.8 });
-    OverlayManager.selectTextItem(item.id);
-    SR_Utils.showToast('Teks ditambahkan', 'success');
-    Timeline.addClip('text', { id: item.id, name: item.text, start: 0, end: 5 });
-  });
-  document.getElementById('btn-apply-text').addEventListener('click', () => {
-    OverlayManager.applyTextEditor();
-  });
-  document.querySelectorAll('.btn-align').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.btn-align').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-    });
-  });
+  // (Fitur tab Teks dihapus dari UI)
 
   // ── LOGO ─────────────────────────────────────────────────────
+  // Logo controls
+  // BUG-002 FIX: Simpan URL logo lama untuk di-revoke sebelum ganti baru
+  let _currentLogoUrl = null;
+
   document.getElementById('input-logo').addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) return;
+    // Revoke URL lama untuk mencegah memory leak
+    if (_currentLogoUrl) {
+      URL.revokeObjectURL(_currentLogoUrl);
+    }
     const url = URL.createObjectURL(file);
+    _currentLogoUrl = url;
     const img = new Image();
     img.onload = () => {
       document.getElementById('logo-settings').style.display = '';
@@ -379,7 +415,7 @@ document.addEventListener('DOMContentLoaded', () => {
         position: document.querySelector('.pos-btn.active')?.dataset.pos || 'br',
       });
       SR_Utils.showToast('Logo dimuat', 'success');
-      SR_Utils.appendLog(`[Logo] "${file.name}" dimuat sebagai watermark`, 'info');
+      SR_Utils.appendLog(`[Logo] "${SR_Utils.escapeHtml(file.name)}" dimuat sebagai watermark`, 'info');
     };
     img.src = url;
   });
@@ -438,47 +474,93 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // ── SUBTITLE ─────────────────────────────────────────────────
-  document.getElementById('btn-generate-subtitle').addEventListener('click', async () => {
-    SubtitleEngine.syncStyle();
-    // Use first audio file
+  // ── SUBTITLE / LIRIK (AssemblyAI) ──────────────────────────────
+  const keyInput = document.getElementById('assembly-api-key');
+  const statusText = document.getElementById('assembly-status-text');
+  
+  function updateAssemblyStatus() {
+    const key = keyInput.value.trim() || localStorage.getItem('sr_assembly_key');
+    if (key && key.length > 20) { // AssemblyAI keys are usually 32 chars
+      statusText.textContent = 'API Key aktif. Fitur AI siap digunakan.';
+      statusText.style.color = '#10b981'; // green
+      keyInput.value = key;
+    } else {
+      statusText.textContent = 'API Key belum disimpan atau tidak valid.';
+      statusText.style.color = '#ef4444'; // red
+    }
+  }
+  
+  // Init
+  if (keyInput) {
+    updateAssemblyStatus();
+    
+    keyInput.addEventListener('change', e => {
+      localStorage.setItem('sr_assembly_key', e.target.value.trim());
+      updateAssemblyStatus();
+    });
+  }
+  
+  document.getElementById('btn-toggle-key')?.addEventListener('click', () => {
+    if (keyInput) keyInput.type = keyInput.type === 'password' ? 'text' : 'password';
+  });
+
+  document.getElementById('btn-generate-lyrics')?.addEventListener('click', async () => {
     const audioBuffers = AudioEngine.audioBuffers;
     if (audioBuffers.length === 0) {
       SR_Utils.showToast('Import audio terlebih dahulu!', 'warn');
       return;
     }
-    // Re-create File from buffer (Groq needs a real file)
-    const key = document.getElementById('groq-api-key').value.trim() || localStorage.getItem('sr_groq_key');
-    if (!key) {
-      SR_Utils.showToast('Masukkan Groq API Key!', 'error');
+    const key = localStorage.getItem('sr_assembly_key');
+    if (!key || key.length < 20) {
+      SR_Utils.showToast('Masukkan AssemblyAI API Key yang valid!', 'error');
       return;
     }
-    SR_Utils.showToast('Mengirim ke Groq AI...', 'info');
-    // Use the stored file reference from audio input
-    const audioFile = window._lastAudioFile;
-    if (!audioFile) {
-      SR_Utils.showToast('File audio tidak tersedia untuk transkripsi', 'warn');
+    SR_Utils.showToast('Menyiapkan audio untuk AssemblyAI...', 'info');
+    
+    let activeBuffer = audioBuffers[0]?.buffer;
+    if (!activeBuffer) {
+      SR_Utils.showToast('Buffer audio tidak ditemukan, harap re-import audio.', 'warn');
       return;
     }
-    await SubtitleEngine.transcribeWithGroq(audioFile, document.getElementById('subtitle-lang').value);
+
+    try {
+      const lang = document.getElementById('subtitle-lang').value || 'id'; // default to ID if auto isn't supported easily
+      await SubtitleEngine.transcribeWithAssemblyAI(activeBuffer, lang);
+      const readyStatus = document.getElementById('karaoke-ready-status');
+      if (readyStatus) readyStatus.style.display = 'block';
+    } catch(err) {
+      console.error(err);
+      SR_Utils.showToast('Gagal generate lirik: ' + err.message, 'error');
+    }
   });
 
-  document.getElementById('btn-add-subtitle-manual').addEventListener('click', () => {
-    SubtitleEngine.addManualSubtitle(0, 3, 'Subtitle baru');
-    SR_Utils.showToast('Subtitle manual ditambahkan', 'info');
+  // Sync Karaoke Styling
+  function syncSubtitleStyle() {
+    if (!window.SubtitleEngine) return;
+    SubtitleEngine.updateStyle({
+      color: document.getElementById('text-color').value,
+      highlightColor: document.getElementById('highlight-color').value,
+      strokeColor: document.getElementById('stroke-color').value,
+      align: document.querySelector('.pill-group [data-align].active')?.dataset.align || 'center',
+      // BUG-011 FIX: dataset.pos_y tidak valid — JS dataset mengonversi data-pos-y ke posY (camelCase)
+      posY: document.querySelector('.pill-group [data-pos-y].active')?.dataset.posY || 'bottom',
+      highlightMode: document.querySelector('input[name="highlight-mode"]:checked')?.value || 'word',
+      active: document.getElementById('lyrics-active').checked
+    });
+  }
+
+  // Attach event listeners to all style inputs
+  ['text-color', 'highlight-color', 'stroke-color'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', syncSubtitleStyle);
+  });
+  document.getElementById('lyrics-active')?.addEventListener('change', syncSubtitleStyle);
+  document.querySelectorAll('#tab-lirik .pill, #tab-lirik input[type="radio"]').forEach(el => {
+    el.addEventListener('click', () => setTimeout(syncSubtitleStyle, 50)); // let pill logic run first
   });
 
-  // Store reference to last audio file for Groq
+  // Track audio file for Groq
   document.getElementById('input-audio').addEventListener('change', e => {
     if (e.target.files[0]) window._lastAudioFile = e.target.files[0];
-  });
-
-  // Groq key toggle visibility
-  document.getElementById('btn-toggle-key').addEventListener('click', () => toggleKeyVisibility('groq-api-key'));
-
-  // Save Groq key
-  document.getElementById('groq-api-key').addEventListener('change', e => {
-    localStorage.setItem('sr_groq_key', e.target.value);
   });
 
   // ── PREVIEW CONTROLS ─────────────────────────────────────────
@@ -487,27 +569,45 @@ document.addEventListener('DOMContentLoaded', () => {
     previewIsPlaying = !previewIsPlaying;
     document.getElementById('prev-play-pause').textContent = previewIsPlaying ? '⏸' : '▶';
     if (previewIsPlaying) {
-      window._previewVideo?.play();
-      AudioEngine.resume();
-      CanvasRenderer.startPreview();
+      if (window._previewVideo) window._previewVideo.play();
+      if (window.AudioEngine && !window.AudioEngine.isPlaying) window.AudioEngine.resume();
+      window.CanvasRenderer?.startPreview();
     } else {
-      window._previewVideo?.pause();
-      AudioEngine.pause();
+      if (window._previewVideo) window._previewVideo.pause();
+      window.AudioEngine?.pause();
     }
   });
   document.getElementById('btn-preview-play').addEventListener('click', () => {
     document.getElementById('prev-play-pause').click();
   });
   document.getElementById('prev-skip-back').addEventListener('click', () => {
-    if (window._previewVideo) window._previewVideo.currentTime = Math.max(0, window._previewVideo.currentTime - 5);
+    if (window._previewVideo) {
+      window._previewVideo.currentTime = Math.max(0, window._previewVideo.currentTime - 5);
+      if (window.AudioEngine) window.AudioEngine.playFrom(window._previewVideo.currentTime);
+    } else if (window.AudioEngine) {
+      const t = Math.max(0, window.AudioEngine.getCurrentTime() - 5);
+      window.AudioEngine.playFrom(t);
+    }
   });
   document.getElementById('prev-skip-fwd').addEventListener('click', () => {
-    if (window._previewVideo) window._previewVideo.currentTime = Math.min(window._previewVideo.duration, window._previewVideo.currentTime + 5);
+    if (window._previewVideo) {
+      window._previewVideo.currentTime = Math.min(window._previewVideo.duration, window._previewVideo.currentTime + 5);
+      if (window.AudioEngine) window.AudioEngine.playFrom(window._previewVideo.currentTime);
+    } else if (window.AudioEngine) {
+      const t = Math.min(window.AudioEngine.getTotalDuration(), window.AudioEngine.getCurrentTime() + 5);
+      window.AudioEngine.playFrom(t);
+    }
   });
   document.getElementById('prev-mute').addEventListener('click', () => {
+    // BUG-013 FIX: Mute juga handle AudioEngine, bukan hanya video
     if (window._previewVideo) {
       window._previewVideo.muted = !window._previewVideo.muted;
       document.getElementById('prev-mute').textContent = window._previewVideo.muted ? '🔇' : '🔊';
+    } else if (window.AudioEngine) {
+      // Jika tidak ada video (hanya image + audio), toggle volume AudioEngine
+      const isMuted = AudioEngine.isMuted;
+      AudioEngine.setMuted(!isMuted);
+      document.getElementById('prev-mute').textContent = !isMuted ? '🔇' : '🔊';
     }
   });
   document.getElementById('prev-fullscreen').addEventListener('click', () => {
@@ -517,12 +617,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Update time display
   setInterval(() => {
+    let t = 0;
+    let d = 0;
+    
     if (window._previewVideo) {
-      const t = window._previewVideo.currentTime;
-      const d = window._previewVideo.duration || 0;
+      t = window._previewVideo.currentTime;
+      d = window._previewVideo.duration || 0;
+    } else if (window.AudioEngine) {
+      t = window.AudioEngine.getCurrentTime ? window.AudioEngine.getCurrentTime() : 0;
+      d = window.AudioEngine.getTotalDuration ? window.AudioEngine.getTotalDuration() : 0;
+    }
+
+    if (d > 0 || t > 0 || window._previewVideo || d) {
       document.getElementById('preview-time').textContent = `${SR_Utils.formatTime(t)} / ${SR_Utils.formatTime(d)}`;
       Timeline.setCurrentTime(t);
-      SubtitleEngine.updateCurrentSubtitle(t);
+      if (window.SubtitleEngine) SubtitleEngine.updateCurrentSubtitle(t);
     }
   }, 100);
 
@@ -558,6 +667,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // ── SETTINGS MODAL ────────────────────────────────────────────
   document.getElementById('btn-settings').addEventListener('click', () => {
     document.getElementById('modal-settings').style.display = 'flex';
+    const settingsKey = document.getElementById('settings-assembly-key');
+    if (settingsKey) settingsKey.value = localStorage.getItem('sr_assembly_key') || '';
   });
   ['btn-close-settings','btn-close-settings2'].forEach(id => {
     document.getElementById(id)?.addEventListener('click', () => {
@@ -565,10 +676,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
   document.getElementById('btn-save-settings').addEventListener('click', () => {
-    const key = document.getElementById('settings-groq-key').value.trim();
-    if (key) {
-      localStorage.setItem('sr_groq_key', key);
-      document.getElementById('groq-api-key').value = key;
+    const keyInput = document.getElementById('settings-assembly-key');
+    if (keyInput) {
+      const key = keyInput.value.trim();
+      localStorage.setItem('sr_assembly_key', key);
+      const mainInput = document.getElementById('assembly-api-key');
+      if (mainInput) mainInput.value = key;
     }
     document.getElementById('modal-settings').style.display = 'none';
     SR_Utils.showToast('Pengaturan disimpan', 'success');
@@ -591,7 +704,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const res = document.getElementById('render-res')?.value || document.getElementById('output-resolution').value;
     const fps = document.getElementById('render-fps-modal')?.value || document.getElementById('output-fps').value;
     const fmt = document.getElementById('render-fmt')?.value || document.getElementById('output-format').value;
-    const dur = window._previewVideo?.duration || AudioEngine.audioBuffers[0]?.duration || 10;
+    // Durasi render: ambil dari input manual (detik), atau dari media yang dimuat
+    let dur = 10; // default fallback
+    const manualDurInput = document.getElementById('render-duration')?.value;
+    if (manualDurInput && parseFloat(manualDurInput) > 0) {
+      dur = parseFloat(manualDurInput); // Langsung dalam detik (BUG-005 FIX: bukan * 60)
+    } else {
+      const vidDur = window._previewVideo?.duration || 0;
+      const audioDur = window.AudioEngine ? AudioEngine.getTotalDuration() : 0;
+      dur = Math.max(vidDur, audioDur) || 10;
+    }
+
+    
+    const hwAccel = document.getElementById('render-hw-accel')?.value || 'prefer-hardware';
     const name = document.getElementById('render-filename')?.value || document.getElementById('project-name').value;
     const quality = document.getElementById('output-quality').value;
 
@@ -600,7 +725,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    RenderQueue.addJob({ resolution: res, fps, format: fmt, duration: dur, filename: name, quality });
+    RenderQueue.addJob({ resolution: res, fps, format: fmt, duration: dur, filename: name, quality, hwAccel });
     SR_Utils.showToast('Ditambahkan ke antrian render!', 'success');
   }
 
@@ -617,13 +742,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const badge = document.getElementById('webcodes-status');
     const codecEl = document.getElementById('canvas-codec');
     if (window.VideoEncoder && window.VideoFrame) {
-      badge.className = 'status-badge ok';
-      badge.textContent = '⚡ WebCodecs Aktif';
+      // BUG-001 FIX: null-check sebelum akses property badge
+      if (badge) {
+        badge.className = 'status-badge ok';
+        badge.textContent = '⚡ WebCodecs Aktif';
+      }
       if (codecEl) codecEl.textContent = 'WebCodecs: Aktif';
       SR_Utils.appendLog('[WebCodecs] ✅ Browser mendukung WebCodecs API — akselerasi hardware tersedia', 'success');
     } else {
-      badge.className = 'status-badge warn';
-      badge.textContent = '⚠️ WebCodecs Tidak Tersedia — Fallback Mode';
+      if (badge) {
+        badge.className = 'status-badge warn';
+        badge.textContent = '⚠️ WebCodecs Tidak Tersedia — Fallback Mode';
+      }
       if (codecEl) codecEl.textContent = 'MediaRecorder (Fallback)';
       SR_Utils.appendLog('[WebCodecs] ⚠️ Browser tidak mendukung WebCodecs. Gunakan Chrome/Edge 94+. Fallback ke MediaRecorder.', 'warn');
     }
@@ -636,10 +766,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ── SETTINGS LOADER ───────────────────────────────────────────
   function loadSettings() {
-    const key = localStorage.getItem('sr_groq_key');
+    const key = localStorage.getItem('sr_assembly_key');
     if (key) {
-      document.getElementById('groq-api-key').value = key;
-      document.getElementById('settings-groq-key').value = key;
+      const mainInput = document.getElementById('assembly-api-key');
+      const settingsInput = document.getElementById('settings-assembly-key');
+      if (mainInput) mainInput.value = key;
+      if (settingsInput) settingsInput.value = key;
     }
   }
 

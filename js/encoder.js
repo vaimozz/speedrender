@@ -29,7 +29,7 @@ const Encoder = (() => {
 
   // ── WEBCODECS ENCODE ──────────────────────────────────────────
   async function encodeWithWebCodecs(job, onProgress) {
-    const { width, height, fps, duration, filename, format } = job;
+    const { width, height, fps, duration, filename, format, hwAccel } = job;
     const totalFrames = Math.ceil(duration * fps);
     const frameDurationUs = (1 / fps) * 1e6;
 
@@ -38,16 +38,60 @@ const Encoder = (() => {
     isEncoding = true;
     abortRequested = false;
 
-    SR_Utils.appendLog(`[WebCodecs] Mulai encode: ${width}×${height} @ ${fps}fps, ${totalFrames} frame`, 'info');
+    // OPTIMASI: Hentikan preview animation loop selama encoding
+    // agar CPU tidak dibagi antara rAF preview dan encoder
+    const wasPreviewPlaying = !!window.CanvasRenderer;
+    if (window.CanvasRenderer?.stopPreview) {
+      window.CanvasRenderer.stopPreview();
+    }
+
+    SR_Utils.appendLog(`[WebCodecs] Mulai encode: ${width}×${height} @ ${fps}fps, ${totalFrames} frame (HW: ${hwAccel || 'auto'})`, 'info');
 
     const codecStr = format === 'webm' ? 'vp09.00.10.08' : 'avc1.640034';
 
+    // Generate Audio Mix Offline
+    let offlineAudioBuffer = null;
+    let audioEncoder = null;
+    if (window.AudioEngine && AudioEngine.audioBuffers.length > 0) {
+      try {
+        offlineAudioBuffer = await AudioEngine.generateOfflineMix(duration);
+      } catch(e) {
+        SR_Utils.appendLog('[Audio] Gagal merender offline mix, render akan dilanjutkan tanpa audio.', 'warn');
+      }
+    }
+
     return new Promise(async (resolve, reject) => {
       try {
-        encoder = new VideoEncoder({
-          output: (chunk, meta) => {
-            chunks.push({ chunk, meta });
+        let muxer = new Mp4Muxer.Muxer({
+          target: new Mp4Muxer.ArrayBufferTarget(),
+          video: {
+            codec: 'avc',
+            width: width,
+            height: height
           },
+          audio: offlineAudioBuffer ? {
+            codec: 'aac',
+            sampleRate: offlineAudioBuffer.sampleRate,
+            numberOfChannels: offlineAudioBuffer.numberOfChannels
+          } : undefined,
+          fastStart: 'in-memory',
+        });
+
+        if (offlineAudioBuffer) {
+          audioEncoder = new AudioEncoder({
+            output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+            error: err => reject(err)
+          });
+          audioEncoder.configure({
+            codec: 'mp4a.40.2',
+            sampleRate: offlineAudioBuffer.sampleRate,
+            numberOfChannels: offlineAudioBuffer.numberOfChannels,
+            bitrate: 128000
+          });
+        }
+
+        encoder = new VideoEncoder({
+          output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
           error: err => {
             SR_Utils.appendLog(`[WebCodecs] Error encoder: ${err.message}`, 'error');
             reject(err);
@@ -67,12 +111,15 @@ const Encoder = (() => {
           width, height,
           bitrate,
           framerate: fps,
-          hardwareAcceleration: 'prefer-hardware',
+          hardwareAcceleration: hwAccel || 'prefer-hardware',
         });
 
         SR_Utils.appendLog(`[WebCodecs] Codec: ${codecStr} | Bitrate: ${(bitrate/1e6).toFixed(1)} Mbps`, 'info');
 
         const startRealTime = performance.now();
+        // Ambil canvas SEKALI di luar loop (bukan tiap frame)
+        const canvas = window.CanvasRenderer?.canvas;
+        if (!canvas) throw new Error('Canvas tidak tersedia untuk render');
 
         // Render each frame
         for (let i = 0; i < totalFrames; i++) {
@@ -86,18 +133,17 @@ const Encoder = (() => {
 
           // Draw frame to canvas
           if (window.CanvasRenderer) {
-            // Update media time
             if (window._previewVideo && window._previewVideo.readyState >= 2) {
               window._previewVideo.currentTime = t;
               await waitForVideoSeek(window._previewVideo);
+            }
+            if (window.SubtitleEngine) {
+              window.SubtitleEngine.updateCurrentSubtitle(t);
             }
             CanvasRenderer.drawFrame(t);
           }
 
           // Create VideoFrame from canvas
-          const canvas = window.CanvasRenderer?.canvas;
-          if (!canvas) break;
-
           const frame = new VideoFrame(canvas, {
             timestamp: timestampUs,
             duration: Math.round(frameDurationUs),
@@ -105,35 +151,123 @@ const Encoder = (() => {
 
           const isKey = (i % (fps * 2) === 0);
           encoder.encode(frame, { keyFrame: isKey });
-          frame.close();
+          frame.close(); // PENTING: tutup frame segera agar memori dibebaskan
           frameCount++;
 
-          // Progress callback
-          const elapsed = (performance.now() - startRealTime) / 1000;
-          const renderFps = i > 0 ? i / elapsed : 0;
-          const eta = renderFps > 0 ? (totalFrames - i) / renderFps : 0;
-          onProgress?.({
-            frame: i + 1,
-            totalFrames,
-            percent: Math.round(((i + 1) / totalFrames) * 100),
-            renderFps: renderFps.toFixed(1),
-            eta: SR_Utils.formatTime(eta),
-            time: t,
-          });
+          // OPTIMASI BACKPRESSURE: threshold 10 (bukan 30) agar encoder tidak jauh tertinggal
+          // dan memori tidak terakumulasi terlalu banyak sebelum di-flush
+          while (encoder.encodeQueueSize >= 10) {
+            await yieldToMain();
+          }
 
-          // Yield every 10 frames to keep UI responsive
-          if (i % 10 === 0) await yieldToMain();
+          // OPTIMASI GC: setiap 300 frame, tunggu encoder kosong
+          // untuk mencegah akumulasi memori yang menyebabkan GC pause besar
+          if (i > 0 && i % 300 === 0) {
+            // Tunggu encoder selesai memproses semua frame di queue
+            while (encoder.encodeQueueSize > 0) {
+              await yieldToMain();
+            }
+            SR_Utils.appendLog(`[Frame] ${i}/${totalFrames} checkpoint — antrian encoder bersih`, 'frame');
+          }
+
+          // OPTIMASI PROGRESS: panggil UI update hanya setiap 30 frame (bukan tiap frame)
+          // Mengurangi DOM manipulation overhead secara drastis
+          if (i % 30 === 0) {
+            const elapsed = (performance.now() - startRealTime) / 1000;
+            const renderFps = i > 0 ? i / elapsed : 0;
+            const eta = renderFps > 0 ? (totalFrames - i) / renderFps : 0;
+            onProgress?.({
+              frame: i + 1,
+              totalFrames,
+              percent: Math.round(((i + 1) / totalFrames) * 100),
+              renderFps: renderFps.toFixed(1),
+              eta: SR_Utils.formatTime(eta),
+              time: t,
+            });
+          }
+
+          // OPTIMASI YIELD: yield setiap 30 frame (bukan 10) untuk kurangi overhead context switch
+          if (i % 30 === 0) await yieldToMain();
+        }
+
+        // Kirim progress final
+        {
+          const elapsed = (performance.now() - startRealTime) / 1000;
+          const renderFps = totalFrames / elapsed;
+          onProgress?.({
+            frame: totalFrames,
+            totalFrames,
+            percent: 100,
+            renderFps: renderFps.toFixed(1),
+            eta: SR_Utils.formatTime(0),
+            time: totalFrames / fps,
+          });
+        }
+
+        // Encode Audio
+        if (audioEncoder && offlineAudioBuffer) {
+          SR_Utils.appendLog(`[WebCodecs] Meng-encode Audio Data...`, 'info');
+          const sampleRate = offlineAudioBuffer.sampleRate;
+          const numChannels = offlineAudioBuffer.numberOfChannels;
+          const totalSamples = offlineAudioBuffer.length;
+          const chunkSize = sampleRate; // 1 second chunks
+
+          for (let offset = 0; offset < totalSamples; offset += chunkSize) {
+            if (abortRequested) break;
+            const frames = Math.min(chunkSize, totalSamples - offset);
+            
+            // BUG-008 FIX: Format f32-planar menyimpan tiap channel dalam blok terpisah
+            // Ukuran buffer harus frames * numChannels, dengan layout: [ch0_s0..s_n, ch1_s0..s_n]
+            const planarData = new Float32Array(frames * numChannels);
+            for (let c = 0; c < numChannels; c++) {
+              const channelData = offlineAudioBuffer.getChannelData(c).subarray(offset, offset + frames);
+              // Tempatkan channel c pada offset c * frames dalam buffer planar
+              planarData.set(channelData, c * frames);
+            }
+
+            const audioData = new AudioData({
+              format: 'f32-planar',
+              sampleRate: sampleRate,
+              numberOfFrames: frames,
+              numberOfChannels: numChannels,
+              timestamp: Math.round((offset / sampleRate) * 1e6),
+              data: planarData
+            });
+
+            audioEncoder.encode(audioData);
+            audioData.close();
+
+            while (audioEncoder.encodeQueueSize >= 30) {
+              await yieldToMain();
+            }
+          }
+          await audioEncoder.flush();
         }
 
         await encoder.flush();
+        // BUG-010 FIX: Hanya finalize jika tidak di-abort
+        if (!abortRequested) {
+          muxer.finalize();
+          SR_Utils.appendLog(`[WebCodecs] Flush selesai. Menyusun file output...`, 'success');
+          const buffer = muxer.target.buffer;
+          const blob = new Blob([buffer], { type: 'video/mp4' });
 
-        // Mux to file
-        SR_Utils.appendLog(`[WebCodecs] Flush selesai. Menyusun file output...`, 'success');
-        const blob = await muxChunksToFile(chunks, width, height, fps, duration, format);
-
-        isEncoding = false;
-        SR_Utils.appendLog(`[WebCodecs] Encode selesai! Ukuran: ${SR_Utils.formatBytes(blob.size)}`, 'success');
-        resolve(blob);
+          isEncoding = false;
+          // Restart preview loop setelah render selesai
+          if (wasPreviewPlaying && window.CanvasRenderer?.startPreview) {
+            window.CanvasRenderer.startPreview();
+          }
+          SR_Utils.appendLog(`[WebCodecs] Encode selesai! Ukuran: ${SR_Utils.formatBytes(blob.size)}`, 'success');
+          resolve(blob);
+        } else {
+          isEncoding = false;
+          // Restart preview loop setelah render dibatalkan
+          if (wasPreviewPlaying && window.CanvasRenderer?.startPreview) {
+            window.CanvasRenderer.startPreview();
+          }
+          SR_Utils.appendLog('[Encoder] Render dibatalkan, file tidak disimpan.', 'warn');
+          reject(new Error('Render dibatalkan'));
+        }
 
       } catch(err) {
         isEncoding = false;
@@ -204,38 +338,42 @@ const Encoder = (() => {
   }
 
   // ── MUX CHUNKS ────────────────────────────────────────────────
-  async function muxChunksToFile(chunks, width, height, fps, duration, format) {
-    // Simple WebM muxer using raw chunk data
-    // For production, use mp4-muxer or webm-muxer library
-    // Here we create a valid blob with the encoded data
-    const allData = [];
-    let totalSize = 0;
-
-    chunks.forEach(({ chunk }) => {
-      const buf = new Uint8Array(chunk.byteLength);
-      chunk.copyTo(buf);
-      allData.push(buf);
-      totalSize += buf.byteLength;
-    });
-
-    const combined = new Uint8Array(totalSize);
-    let offset = 0;
-    allData.forEach(buf => { combined.set(buf, offset); offset += buf.byteLength; });
-
-    const mimeType = format === 'webm' ? 'video/webm' : 'video/mp4';
-    return new Blob([combined.buffer], { type: mimeType });
-  }
+  // Removed custom muxChunksToFile, using mp4-muxer instead.
 
   // ── HELPERS ───────────────────────────────────────────────────
+  // OPTIMASI: Gunakan MessageChannel alih-alih setTimeout(..., 0).
+  // setTimeout memiliki delay minimum 4ms yang menumpuk saat merender ribuan frame,
+  // sedangkan MessageChannel memungkinkan yield instan ke event loop (~0.1ms).
+  const yieldChannel = new MessageChannel();
   function yieldToMain() {
-    return new Promise(r => setTimeout(r, 0));
+    return new Promise(resolve => {
+      yieldChannel.port1.onmessage = () => {
+        yieldChannel.port1.onmessage = null;
+        resolve();
+      };
+      yieldChannel.port2.postMessage(null);
+    });
   }
 
+  // BUG-004 FIX: Gunakan flag `resolved` agar Promise tidak di-resolve dua kali
+  // (seeked event + setTimeout timeout bisa keduanya terpicu hampir bersamaan)
   function waitForVideoSeek(video) {
     return new Promise(resolve => {
-      const handler = () => { video.removeEventListener('seeked', handler); resolve(); };
+      let resolved = false;
+      const handler = () => {
+        if (resolved) return;
+        resolved = true;
+        video.removeEventListener('seeked', handler);
+        resolve();
+      };
       video.addEventListener('seeked', handler);
-      setTimeout(resolve, 200); // timeout fallback
+      setTimeout(() => {
+        if (!resolved) {
+          resolved = true;
+          video.removeEventListener('seeked', handler);
+          resolve();
+        }
+      }, 200); // timeout fallback
     });
   }
 

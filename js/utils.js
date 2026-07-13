@@ -84,6 +84,17 @@ function debounce(fn, ms = 150) {
   return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); };
 }
 
+// ── ESCAPE HTML (BUG-018 FIX) ─────────────────────────────────
+// Mencegah XSS saat nama file dimasukkan ke innerHTML
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 // ── TOAST NOTIFICATIONS ────────────────────────────────────────
 function showToast(msg, type = 'info', duration = 3000) {
   const icons = { info: 'ℹ️', success: '✅', error: '❌', warn: '⚠️' };
@@ -164,5 +175,6 @@ window.SR_Utils = {
   shuffleArray, getFileExt, isVideoFile, isImageFile, isAudioFile,
   readFileAsArrayBuffer, readFileAsDataURL,
   genId, clamp, lerp, debounce,
-  showToast, appendLog, resolvePosition, detectBPM
+  showToast, appendLog, resolvePosition, detectBPM,
+  escapeHtml, // BUG-018 FIX: Fungsi sanitasi HTML untuk mencegah XSS
 };

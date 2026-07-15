@@ -9,6 +9,20 @@ const CanvasRenderer = (() => {
   let ctx = null;
   let spectrumCanvas = null;
 
+  // PRNG (Pseudo-Random Number Generator) for deterministic offline rendering
+  let prngState = 12345;
+  function mulberry32() {
+    var t = prngState += 0x6D2B79F5;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  }
+  function getRand() {
+    if (window.Encoder && window.Encoder.isEncoding) return mulberry32();
+    return Math.random();
+  }
+  function resetPRNG() { prngState = 12345; }
+
   // State
   let mediaSrc = null;     // { type:'video'|'image', el: HTMLElement }
   let slideshowEnabled = false;
@@ -28,6 +42,8 @@ const CanvasRenderer = (() => {
   let beatFlash = 0;
   let beatShakeX = 0;
   let beatShakeY = 0;
+  let beatShakeVx = 0;
+  let beatShakeVy = 0;
   let beatColorShift = 0;
   let beatBlurVal = 0;
   let beatVignette = 0;
@@ -105,7 +121,7 @@ const CanvasRenderer = (() => {
   // ── INIT ──────────────────────────────────────────────────────
   function init(canvasEl) {
     canvas = canvasEl;
-    ctx = canvas.getContext('2d');
+    ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
     setSize(1280, 720);
     setupInteractions();
   }
@@ -141,7 +157,48 @@ const CanvasRenderer = (() => {
   let initialSubtitleX = 0.5;
   let initialSubtitleY = 0.8;
   let initialSubtitleSize = 36;
+  
+  let isDraggingPlaylist = false;
+  let initialPlaylistX = 0;
+  let initialPlaylistY = 0;
+
   let hoverTarget = null;
+
+  function getPlaylistPixelRect() {
+    if (!window.PlaylistConfig || !window.PlaylistConfig.active) return null;
+    if (!window.AudioEngine || !window.AudioEngine.audioBuffers || window.AudioEngine.audioBuffers.length === 0) return null;
+    
+    const conf = window.PlaylistConfig;
+    const px = conf.x;
+    const py = conf.y;
+    const fontSize = conf.fontSize;
+    const lineSpacing = fontSize * 1.5;
+    
+    const buffers = window.AudioEngine.audioBuffers;
+    const itemsToDraw = (conf.style === 'track') ? 1 : buffers.length;
+    
+    ctx.save();
+    ctx.font = `600 ${fontSize}px ${conf.fontFamily || 'Inter'}, sans-serif`;
+    
+    let maxW = 0;
+    for (let i = 0; i < buffers.length; i++) {
+      const name = buffers[i].name || `Audio Track ${i+1}`;
+      const w = ctx.measureText(name).width + (fontSize * 1.5); // Add icon width roughly
+      if (w > maxW) maxW = w;
+    }
+    ctx.restore();
+
+    let rectX = px;
+    if (conf.align === 'center') rectX = px - maxW/2;
+    if (conf.align === 'right') rectX = px - maxW;
+
+    return {
+      x: rectX - 10,
+      y: py - fontSize,
+      w: maxW + 20,
+      h: itemsToDraw * lineSpacing + 10
+    };
+  }
 
   function getSubtitlePixelRect() {
     if (!currentSubtitle || currentSubtitle.active === false) return null;
@@ -167,7 +224,8 @@ const CanvasRenderer = (() => {
 
     ctx.save();
     const fontName = sub.font || 'Inter';
-    ctx.font = `bold ${fontSize}px "${fontName}", sans-serif`;
+    const fontStyle = `${sub.isItalic ? 'italic ' : ''}${sub.isBold ? 'bold ' : 'normal '}`;
+    ctx.font = `${fontStyle}${fontSize}px "${fontName}", sans-serif`;
     const metrics = ctx.measureText(text || "Sample");
     ctx.restore();
     
@@ -256,6 +314,13 @@ const CanvasRenderer = (() => {
   }
 
   function hitTest(x, y) {
+    // 0. Try Playlist
+    const pRect = getPlaylistPixelRect();
+    if (pRect) {
+      const pAction = getHitAction({ x: pRect.x, y: pRect.y, w: pRect.w, h: pRect.h }, x, y);
+      if (pAction === 'move') return { target: 'playlist', action: 'move' };
+    }
+
     // 1. Try Subtitle
     const sRect = getSubtitlePixelRect();
     if (sRect) {
@@ -304,7 +369,12 @@ const CanvasRenderer = (() => {
       dragStartX = pos.x;
       dragStartY = pos.y;
 
-      if (hit.target === 'spectrum') {
+      if (hit.target === 'playlist') {
+        isDraggingPlaylist = true;
+        initialPlaylistX = window.PlaylistConfig.x;
+        initialPlaylistY = window.PlaylistConfig.y;
+      }
+      else if (hit.target === 'spectrum') {
         if (spectrumPosition !== 'custom') {
           const pxRect = getSpectrumPixelRect();
           spectrumRect = {
@@ -381,7 +451,7 @@ const CanvasRenderer = (() => {
   function onPointerMove(e) {
     const pos = getCanvasPos(e);
     
-    if (!isDraggingSpectrum && !isResizingSpectrum && !isDraggingSubtitle && !isResizingSubtitle && !isDraggingLogo && !isResizingLogo && !isDraggingOverlay && !isResizingOverlay) {
+    if (!isDraggingSpectrum && !isResizingSpectrum && !isDraggingSubtitle && !isResizingSubtitle && !isDraggingLogo && !isResizingLogo && !isDraggingOverlay && !isResizingOverlay && !isDraggingPlaylist) {
       const hit = hitTest(pos.x, pos.y);
       hoverState = hit ? hit.action : null;
       hoverTarget = hit ? hit.target : null;
@@ -399,7 +469,17 @@ const CanvasRenderer = (() => {
     const dx = (pos.x - dragStartX) / canvas.width;
     const dy = (pos.y - dragStartY) / canvas.height;
     
-    if (isDraggingSpectrum) {
+    if (isDraggingPlaylist) {
+      const pDx = pos.x - dragStartX;
+      const pDy = pos.y - dragStartY;
+      window.PlaylistConfig.x = initialPlaylistX + pDx;
+      window.PlaylistConfig.y = initialPlaylistY + pDy;
+      
+      const elX = document.getElementById('playlist-pos-x');
+      const elY = document.getElementById('playlist-pos-y');
+      if (elX) elX.value = Math.round(window.PlaylistConfig.x);
+      if (elY) elY.value = Math.round(window.PlaylistConfig.y);
+    } else if (isDraggingSpectrum) {
       spectrumRect.x = initialRect.x + dx;
       spectrumRect.y = initialRect.y + dy;
     } else if (isResizingSpectrum) {
@@ -496,6 +576,7 @@ const CanvasRenderer = (() => {
     isResizingLogo = false;
     isDraggingOverlay = null;
     isResizingOverlay = null;
+    isDraggingPlaylist = false;
   }
 
   function setupInteractions() {
@@ -529,14 +610,16 @@ const CanvasRenderer = (() => {
     }
   }
 
-  // ── BEAT HOOKS ────────────────────────────────────────────────
   function onBeatHit(beatData) {
     const strength = beatData.normalized || 0.8;
 
     if (beatBgEnabled) {
       switch (beatBgEffect) {
         case 'zoom':     beatScale = 1 + strength * 0.06; break;
-        case 'shake':    beatShakeX = (Math.random()-0.5)*16*strength; beatShakeY = (Math.random()-0.5)*10*strength; break;
+        case 'shake':    
+          beatShakeVx += (getRand()-0.5) * 60 * strength; 
+          beatShakeVy += (getRand()-0.5) * 45 * strength; 
+          break;
         case 'flash':    beatFlash = strength; break;
         case 'color':    beatColorShift = strength; break;
         case 'blur':     beatBlurVal = strength * 6; break;
@@ -556,7 +639,7 @@ const CanvasRenderer = (() => {
         case 'scale':  logoScale = 1 + strength * 0.65; break;
         case 'glow':   logoGlow = strength * 30; break;
         case 'rotate': logoRotation += strength * 25; break;
-        case 'shake':  logoItem._shakeX = (Math.random()-0.5)*16*strength; break;
+        case 'shake':  logoItem._shakeX = (getRand()-0.5)*16*strength; break;
       }
     }
 
@@ -564,6 +647,37 @@ const CanvasRenderer = (() => {
     if (particlesEnabled && particleConfig.beatSync) {
       burstParticles(Math.round(8 + strength * 15));
     }
+  }
+
+  // ── UPDATE DECAY / PHYSICS ──
+  function _updateDecays() {
+    beatScale     = SR_Utils.lerp(beatScale, 1.0, 0.12);
+    beatFlash     = Math.max(0, beatFlash - 0.06);
+    
+    // Cinematic Spring Shake Physics
+    const tension = 0.25;
+    const damping = 0.65;
+    beatShakeVx += -tension * beatShakeX;
+    beatShakeVy += -tension * beatShakeY;
+    beatShakeVx *= damping;
+    beatShakeVy *= damping;
+    beatShakeX += beatShakeVx;
+    beatShakeY += beatShakeVy;
+
+    beatColorShift= Math.max(0, beatColorShift - 0.04);
+    beatBlurVal   = Math.max(0, beatBlurVal - 0.3);
+    beatVignette  = Math.max(0, beatVignette - 0.04);
+    beatInvert    = Math.max(0, beatInvert - 0.08);
+    beatChromatic = Math.max(0, beatChromatic - 0.1);
+    beatOldFilm   = Math.max(0, beatOldFilm - 0.05);
+    beatGrayscale = Math.max(0, beatGrayscale - 0.1);
+    beatGlowBurst = Math.max(0, beatGlowBurst - 0.15);
+    beatRain      = Math.max(_rainBase,  beatRain  - 0.05);
+    beatSmoke     = Math.max(_smokeBase, beatSmoke - 0.02);
+    logoScale     = SR_Utils.lerp(logoScale, 1.0, 0.14);
+    logoGlow      = Math.max(0, logoGlow - 1.5);
+
+    updateParticles();
   }
 
   // ── MAIN RENDER LOOP ──────────────────────────────────────────
@@ -574,28 +688,7 @@ const CanvasRenderer = (() => {
       if (!playing) return;
       lastFrameTime = now;
       drawFrame(currentTime);
-
-      // Decay beat effects
-      beatScale     = SR_Utils.lerp(beatScale, 1.0, 0.12);
-      beatFlash     = Math.max(0, beatFlash - 0.06);
-      beatShakeX    = SR_Utils.lerp(beatShakeX, 0, 0.25);
-      beatShakeY    = SR_Utils.lerp(beatShakeY, 0, 0.25);
-      beatColorShift= Math.max(0, beatColorShift - 0.04);
-      beatBlurVal   = Math.max(0, beatBlurVal - 0.3);
-      beatVignette  = Math.max(0, beatVignette - 0.04);
-      beatInvert    = Math.max(0, beatInvert - 0.08);
-      beatChromatic = Math.max(0, beatChromatic - 0.1);
-      beatOldFilm   = Math.max(0, beatOldFilm - 0.05); // BUG FIX: efek old-film sebelumnya macet
-      beatGrayscale = Math.max(0, beatGrayscale - 0.1);
-      beatGlowBurst = Math.max(0, beatGlowBurst - 0.15);
-      beatRain      = Math.max(_rainBase,  beatRain  - 0.05);
-      beatSmoke     = Math.max(_smokeBase, beatSmoke - 0.02);
-      logoScale     = SR_Utils.lerp(logoScale, 1.0, 0.14);
-      logoGlow      = Math.max(0, logoGlow - 1.5);
-
-      // Update particles
-      updateParticles();
-
+      _updateDecays();
       animId = requestAnimationFrame(frame);
     }
     animId = requestAnimationFrame(frame);
@@ -625,25 +718,8 @@ const CanvasRenderer = (() => {
         window.AudioEngine.detectBeatOffline(data, t * 1000);
       }
       // Simulate 60fps updates for decay and particles during offline render
-      // Assuming render fps is usually 30, we run it twice to match preview speed
       for (let k = 0; k < 2; k++) {
-        beatScale     = SR_Utils.lerp(beatScale, 1.0, 0.12);
-        beatFlash     = Math.max(0, beatFlash - 0.06);
-        beatShakeX    = SR_Utils.lerp(beatShakeX, 0, 0.25);
-        beatShakeY    = SR_Utils.lerp(beatShakeY, 0, 0.25);
-        beatColorShift= Math.max(0, beatColorShift - 0.04);
-        beatBlurVal   = Math.max(0, beatBlurVal - 0.3);
-        beatVignette  = Math.max(0, beatVignette - 0.04);
-        beatInvert    = Math.max(0, beatInvert - 0.08);
-        beatChromatic = Math.max(0, beatChromatic - 0.1);
-        beatOldFilm   = Math.max(0, beatOldFilm - 0.05);
-        beatGrayscale = Math.max(0, beatGrayscale - 0.1);
-        beatGlowBurst = Math.max(0, beatGlowBurst - 0.15);
-        beatRain      = Math.max(_rainBase,  beatRain  - 0.05);
-        beatSmoke     = Math.max(_smokeBase, beatSmoke - 0.02);
-        logoScale     = SR_Utils.lerp(logoScale, 1.0, 0.14);
-        logoGlow      = Math.max(0, logoGlow - 1.5);
-        updateParticles();
+        _updateDecays();
       }
     }
 
@@ -656,10 +732,19 @@ const CanvasRenderer = (() => {
 
     // CSS filter for brightness/contrast/saturation + blur + invert + old-film + grayscale + glow-burst + basic overlays
     let isFilterCSS = (filterName === 'grayscale' || filterName === 'sepia' || filterName === 'blur');
-    if (brightness !== 100 || contrast !== 100 || saturation !== 100 || beatBlurVal > 0.1 || beatInvert > 0.01 || beatOldFilm > 0.01 || beatGrayscale > 0.01 || beatGlowBurst > 0.01 || isFilterCSS) {
+    
+    // Inject window.FilterConfig
+    let fb = brightness, fc = contrast, fs = saturation;
+    if (window.FilterConfig) {
+      fb += window.FilterConfig.brightness;
+      fc = (fc / 100) * window.FilterConfig.contrast;
+      fs = (fs / 100) * window.FilterConfig.saturation;
+    }
+
+    if (fb !== 100 || fc !== 100 || fs !== 100 || beatBlurVal > 0.1 || beatInvert > 0.01 || beatOldFilm > 0.01 || beatGrayscale > 0.01 || beatGlowBurst > 0.01 || isFilterCSS) {
       let filterStr = '';
       
-      let b = brightness, c = contrast, s = saturation;
+      let b = fb, c = fc, s = fs;
       if (beatGlowBurst > 0.01) b += beatGlowBurst * 100;
       if (beatOldFilm > 0.01) {
         filterStr += `sepia(${Math.round(beatOldFilm * 80)}%) `;
@@ -673,7 +758,7 @@ const CanvasRenderer = (() => {
       if (filterName === 'sepia') filterStr += 'sepia(100%) ';
       
       if (b !== 100 || c !== 100 || s !== 100) {
-        filterStr += `brightness(${b}%) contrast(${c}%) saturate(${s}%) `;
+        filterStr += `brightness(${Math.round(b)}%) contrast(${Math.round(c)}%) saturate(${Math.round(s)}%) `;
       }
       
       let totalBlur = beatBlurVal;
@@ -706,25 +791,45 @@ const CanvasRenderer = (() => {
       if (beatChromatic > 0.05) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        ctx.filter = 'sepia(1) hue-rotate(-50deg) saturate(3)';
-        ctx.translate(-beatChromatic * 15, 0);
+        const dist = beatChromatic * 40;
+        
+        // Red shift
+        ctx.filter = 'sepia(1) hue-rotate(-60deg) saturate(4) brightness(1.2)';
+        ctx.translate(-dist, beatChromatic * 10);
         drawMedia(W, H);
-        ctx.filter = 'sepia(1) hue-rotate(50deg) saturate(3)';
-        ctx.translate(beatChromatic * 30, 0);
+        
+        // Cyan shift
+        ctx.filter = 'sepia(1) hue-rotate(100deg) saturate(4) brightness(1.2)';
+        ctx.translate(dist * 2, -beatChromatic * 20);
         drawMedia(W, H);
+        
         ctx.restore();
-        ctx.globalAlpha = 1.0 - beatChromatic * 0.6;
+        
+        ctx.globalAlpha = Math.max(0, 1.0 - beatChromatic * 0.7);
         drawMedia(W, H);
         ctx.globalAlpha = 1.0;
       } else {
         drawMedia(W, H);
       }
       
+      // Cinematic Light Leak (Glow Burst)
+      if (beatGlowBurst > 0.05) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const lg = ctx.createRadialGradient(W*0.2, H*0.2, 0, W*0.3, H*0.3, W*1.5);
+        lg.addColorStop(0, `rgba(255, 200, 150, ${beatGlowBurst * 0.8})`);
+        lg.addColorStop(0.3, `rgba(255, 100, 50, ${beatGlowBurst * 0.4})`);
+        lg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+      
       // Old Film scratches
       if (beatOldFilm > 0.05) {
-        if (Math.random() < beatOldFilm) {
+        if (getRand() < beatOldFilm) {
           ctx.fillStyle = `rgba(0,0,0,${beatOldFilm * 0.5})`;
-          ctx.fillRect(Math.random() * W, 0, 1 + Math.random() * 3, H);
+          ctx.fillRect(getRand() * W, 0, 1 + getRand() * 3, H);
         }
       }
     } else {
@@ -901,6 +1006,11 @@ const CanvasRenderer = (() => {
       }
     }
 
+    // ⭕ Circular Progress Ring
+    if (window.ProgressRingConfig && window.ProgressRingConfig.enabled) {
+      drawProgressRing(W, H, t);
+    }
+
     // ── Logo / Watermark ──
     if (logoEnabled && logoItem) {
       drawLogo(W, H, t);
@@ -932,9 +1042,227 @@ const CanvasRenderer = (() => {
       }
     }
 
+    // ── Playlist Visual ──
+    if (window.PlaylistConfig && window.PlaylistConfig.active) {
+      drawPlaylist(W, H, t);
+      
+      // Draw Playlist Bounding Box (Interaction)
+      if ((isDraggingPlaylist || (hoverState && hoverTarget === 'playlist')) && !window.Encoder?.isEncoding) {
+         const pRect = getPlaylistPixelRect();
+         if (pRect) {
+           ctx.save();
+           ctx.strokeStyle = 'rgba(16, 185, 129, 0.8)';
+           ctx.setLineDash([5, 5]);
+           ctx.lineWidth = 2;
+           ctx.strokeRect(pRect.x, pRect.y, pRect.w, pRect.h);
+           ctx.restore();
+         }
+      }
+    }
+
     // ── Particles (drawn last, on top) ──
     if (particlesEnabled) {
       drawParticles(W, H);
+    }
+  }
+
+  function drawPlaylist(W, H, t) {
+    if (!window.AudioEngine || !window.AudioEngine.audioBuffers) return;
+    const buffers = window.AudioEngine.audioBuffers;
+    if (buffers.length === 0) return;
+
+    const conf = window.PlaylistConfig;
+    const px = conf.x;
+    const py = conf.y;
+    
+    let cumulative = 0;
+    let activeIdx = 0;
+    let trackProgress = 0;
+    let trackDuration = 1;
+    
+    const currentTime = window.Encoder?.isEncoding ? t : window.AudioEngine.getCurrentTime();
+
+    for (let i = 0; i < buffers.length; i++) {
+      const dur = buffers[i].duration || 0;
+      if (currentTime >= cumulative && currentTime < cumulative + dur) {
+        activeIdx = i;
+        trackDuration = dur;
+        trackProgress = currentTime - cumulative;
+        break;
+      }
+      cumulative += dur;
+      if (i === buffers.length - 1 && currentTime >= cumulative) {
+         activeIdx = i;
+         trackDuration = dur;
+         trackProgress = dur; // Finished
+      }
+    }
+
+    ctx.save();
+    ctx.textAlign = conf.align || 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 ${conf.fontSize}px ${conf.fontFamily || 'Inter'}, sans-serif`;
+
+    let yOffset = py;
+    const lineSpacing = conf.fontSize * 1.5;
+    
+    // Check style: 'album' (all tracks) or 'track' (only active)
+    const itemsToDraw = (conf.style === 'track') ? [activeIdx] : buffers.map((_, i) => i);
+    
+    // Blink effect calculation
+    const blinkAlpha = conf.blink ? (Math.sin(currentTime * Math.PI * 2) * 0.5 + 0.5) : 1;
+
+    for (let i of itemsToDraw) {
+      if (i < 0 || i >= buffers.length) continue;
+      const name = buffers[i].name || `Audio Track ${i+1}`;
+      const isActive = (i === activeIdx);
+      
+      ctx.globalAlpha = (isActive && conf.blink) ? blinkAlpha : 1;
+      ctx.fillStyle = isActive ? conf.hlColor : conf.color;
+      
+      let textX = px;
+      let iconX = px - conf.fontSize * 1.2;
+      
+      if (conf.align === 'center') {
+         iconX = px - (ctx.measureText(name).width / 2) - conf.fontSize * 1.2;
+      } else if (conf.align === 'right') {
+         iconX = px - ctx.measureText(name).width - conf.fontSize * 1.2;
+      }
+      
+      if (isActive) {
+         ctx.shadowBlur = 10;
+         ctx.shadowColor = conf.hlColor;
+         const icon = conf.icon || '▶';
+         ctx.textAlign = 'center';
+         ctx.fillText(icon, iconX + conf.fontSize/2, yOffset);
+         ctx.textAlign = conf.align || 'left';
+      } else {
+         ctx.shadowBlur = 0;
+      }
+
+      ctx.fillText(name, textX, yOffset);
+      
+      // Progress Bar
+      if (isActive && conf.progressBar) {
+         const barW = ctx.measureText(name).width;
+         const barH = Math.max(2, conf.fontSize * 0.1);
+         let barX = textX;
+         if (conf.align === 'center') barX = textX - barW/2;
+         if (conf.align === 'right') barX = textX - barW;
+         
+         ctx.shadowBlur = 0;
+         ctx.fillStyle = 'rgba(255,255,255,0.2)';
+         ctx.fillRect(barX, yOffset + conf.fontSize * 0.8, barW, barH);
+         
+         ctx.fillStyle = conf.hlColor;
+         ctx.shadowBlur = 5;
+         ctx.shadowColor = conf.hlColor;
+         const pct = Math.min(1, Math.max(0, trackProgress / trackDuration));
+         ctx.fillRect(barX, yOffset + conf.fontSize * 0.8, barW * pct, barH);
+      }
+      
+      yOffset += lineSpacing;
+    }
+    
+    ctx.restore();
+    
+    // 🎛️ POST-PROCESSING (Filter Config)
+    if (window.FilterConfig) {
+      const f = window.FilterConfig;
+      
+      // Warmth
+      if (f.warmth !== 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.fillStyle = f.warmth > 0 ? `rgba(255, 120, 0, ${f.warmth / 200})` : `rgba(0, 150, 255, ${-f.warmth / 200})`;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+      
+      // Vignette
+      if (f.vignette > 0) {
+        ctx.save();
+        const grad = ctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.4, W/2, H/2, Math.max(W,H)*0.8);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, `rgba(0,0,0,${f.vignette / 100})`);
+        ctx.fillStyle = grad;
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+
+      // Fast Atmosphere Blur
+      if (f.blur > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'copy';
+        
+        if (!window._mainBlurCanvas) {
+           window._mainBlurCanvas = document.createElement('canvas');
+           window._mainBlurCtx = window._mainBlurCanvas.getContext('2d');
+        }
+        
+        // Optimize: scale down based on blur to boost speed. 
+        // Max blur 50 -> scale 1/6 (~320x180), which blurs naturally via bilinear filtering
+        const scale = 1 / (1 + (f.blur * 0.15)); 
+        window._mainBlurCanvas.width = W * scale;
+        window._mainBlurCanvas.height = H * scale;
+        
+        // Apply a small native blur to smooth out the pixels
+        window._mainBlurCtx.filter = `blur(${f.blur * 0.1}px)`; 
+        window._mainBlurCtx.drawImage(canvas, 0, 0, W * scale, H * scale);
+        
+        ctx.drawImage(window._mainBlurCanvas, 0, 0, W, H);
+        ctx.restore();
+      }
+      
+      // Glow / Bloom
+      if (f.glow > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = f.glow / 100;
+        
+        if (!window._glowCanvas) {
+           window._glowCanvas = document.createElement('canvas');
+           window._glowCtx = window._glowCanvas.getContext('2d');
+        }
+        
+        // Optimize: Downscale for fast blur
+        const scale = 0.25; 
+        window._glowCanvas.width = W * scale;
+        window._glowCanvas.height = H * scale;
+        
+        window._glowCtx.filter = 'blur(4px)';
+        window._glowCtx.drawImage(canvas, 0, 0, W * scale, H * scale);
+        
+        // Draw back scaled up
+        ctx.drawImage(window._glowCanvas, 0, 0, W, H);
+        ctx.restore();
+      }
+      
+      // Film Grain
+      if (f.grain > 0) {
+         if (!window._filmGrainCanvas) {
+            const gCanvas = document.createElement('canvas');
+            gCanvas.width = 256; gCanvas.height = 256;
+            const gCtx = gCanvas.getContext('2d');
+            const imgData = gCtx.createImageData(256, 256);
+            for(let i=0; i<imgData.data.length; i+=4) {
+               const v = getRand() * 255;
+               imgData.data[i] = imgData.data[i+1] = imgData.data[i+2] = v;
+               imgData.data[i+3] = 40;
+            }
+            gCtx.putImageData(imgData, 0, 0);
+            window._filmGrainCanvas = gCanvas;
+            window._filmGrainPattern = ctx.createPattern(gCanvas, 'repeat');
+         }
+         ctx.save();
+         ctx.translate(getRand() * 256, getRand() * 256);
+         ctx.globalCompositeOperation = 'overlay';
+         ctx.globalAlpha = f.grain / 100;
+         ctx.fillStyle = window._filmGrainPattern;
+         ctx.fillRect(-256, -256, W + 256, H + 256);
+         ctx.restore();
+      }
     }
   }
 
@@ -988,16 +1316,41 @@ const CanvasRenderer = (() => {
 
     } else if (mediaSrc && mediaSrc.el) {
       const el = mediaSrc.el;
-      try {
-        const ew = el.videoWidth || el.naturalWidth || W;
-        const eh = el.videoHeight || el.naturalHeight || H;
-        const scale = Math.max(W / ew, H / eh);
-        const sw = ew * scale;
-        const sh = eh * scale;
-        const sx = (W - sw) / 2;
-        const sy = (H - sh) / 2;
-        ctx.drawImage(el, sx, sy, sw, sh);
-      } catch(e) {}
+      if (mediaSrc.type === 'image') {
+        if (!el.complete || !el.naturalWidth) {
+          // Gambar belum termuat sepenuhnya, gambar langsung saja tanpa cache (atau fallback)
+          try {
+            ctx.drawImage(el, 0, 0, W, H);
+          } catch(e) {}
+        } else {
+          if (!window._cachedBgCanvas || window._cachedBgImg !== el || window._cachedBgW !== W || window._cachedBgH !== H) {
+            window._cachedBgCanvas = document.createElement('canvas');
+            window._cachedBgCanvas.width = W; window._cachedBgCanvas.height = H;
+            const bgCtx = window._cachedBgCanvas.getContext('2d', { alpha: false });
+            try {
+              const ew = el.naturalWidth;
+              const eh = el.naturalHeight;
+              const scale = Math.max(W / ew, H / eh);
+              const sw = ew * scale;
+              const sh = eh * scale;
+              bgCtx.drawImage(el, (W - sw) / 2, (H - sh) / 2, sw, sh);
+            } catch(e) {}
+            window._cachedBgImg = el; window._cachedBgW = W; window._cachedBgH = H;
+          }
+          ctx.drawImage(window._cachedBgCanvas, 0, 0);
+        }
+      } else {
+        try {
+          const ew = el.videoWidth || el.naturalWidth || W;
+          const eh = el.videoHeight || el.naturalHeight || H;
+          const scale = Math.max(W / ew, H / eh);
+          const sw = ew * scale;
+          const sh = eh * scale;
+          const sx = (W - sw) / 2;
+          const sy = (H - sh) / 2;
+          ctx.drawImage(el, sx, sy, sw, sh);
+        } catch(e) {}
+      }
     }
   }
 
@@ -1100,9 +1453,9 @@ const CanvasRenderer = (() => {
         // Shift colors
         ctx.globalCompositeOperation = 'screen';
         ctx.filter = 'sepia(0.5) hue-rotate(-20deg)';
-        ctx.drawImage(canvas, 2 + Math.random()*2, 0);
+        ctx.drawImage(canvas, 2 + getRand()*2, 0);
         ctx.filter = 'sepia(0.5) hue-rotate(20deg)';
-        ctx.drawImage(canvas, -2 - Math.random()*2, 0);
+        ctx.drawImage(canvas, -2 - getRand()*2, 0);
         
         // Fast Scanlines using Pattern
         ctx.globalCompositeOperation = 'multiply';
@@ -1112,24 +1465,58 @@ const CanvasRenderer = (() => {
         // Noise band
         const bandY = (tSec * H * 0.3) % H;
         ctx.fillStyle = 'rgba(255,255,255,0.1)';
-        ctx.fillRect(0, bandY, W, 20 + Math.random()*40);
+        ctx.fillRect(0, bandY, W, 20 + getRand()*40);
         
         ctx.restore();
       },
       glitch: () => {
-        if (Math.random() < 0.15) {
-           const sliceY = Math.floor(Math.random() * H);
-           const sliceH = 10 + Math.floor(Math.random() * 40);
-           const sliceOffset = -20 + Math.floor(Math.random() * 40);
+        if (getRand() < 0.15) {
+           const sliceY = Math.floor(getRand() * H);
+           const sliceH = 10 + Math.floor(getRand() * 40);
+           const sliceOffset = -20 + Math.floor(getRand() * 40);
            
-           // OPTIMASI: Gunakan drawImage area lokal untuk copy slice tanpa getImageData (jauh lebih cepat)
            ctx.drawImage(canvas, 0, sliceY, W, sliceH, sliceOffset, sliceY, W, sliceH);
            
-           if (Math.random() < 0.5) {
-             ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,0,0,0.3)' : 'rgba(0,255,0,0.3)';
+           if (getRand() < 0.5) {
+             ctx.fillStyle = getRand() > 0.5 ? 'rgba(255,0,0,0.3)' : 'rgba(0,255,0,0.3)';
              ctx.fillRect(0, sliceY, W, sliceH);
            }
         }
+      },
+      'old-film': () => {
+        // Constant Old Film
+        ctx.save();
+        ctx.fillStyle = `rgba(0,0,0,0.15)`;
+        ctx.fillRect(0, 0, W, H);
+        if (getRand() < 0.4) {
+          ctx.fillStyle = `rgba(0,0,0,0.5)`;
+          ctx.fillRect(getRand() * W, 0, 1 + getRand() * 3, H);
+        }
+        if (getRand() < 0.2) {
+          ctx.fillStyle = `rgba(255,255,255,0.1)`;
+          ctx.fillRect(getRand() * W, 0, 1 + getRand() * 2, H);
+        }
+        ctx.restore();
+      },
+      rain: () => {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        for(let i=0; i<30; i++) {
+          let rx = getRand() * W;
+          let ry = getRand() * H;
+          ctx.fillRect(rx, ry, 1, 10 + getRand()*20);
+        }
+        ctx.restore();
+      },
+      smoke: () => {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,255,255,0.03)';
+        ctx.beginPath();
+        for(let i=0; i<5; i++) {
+          ctx.arc(getRand()*W, getRand()*H, 50 + getRand()*150, 0, Math.PI*2);
+        }
+        ctx.fill();
+        ctx.restore();
       }
     };
     if (filters[filterName]) filters[filterName]();
@@ -1159,6 +1546,16 @@ const CanvasRenderer = (() => {
 
     const barCount = Math.floor(data.length / 3);
     const alpha = spectrumOpacity;
+
+    // Smoother interpolation for data
+    if (!window._smoothedData || window._smoothedData.length !== data.length) {
+      window._smoothedData = new Float32Array(data.length);
+    }
+    const smoothFactor = window.Encoder?.isEncoding ? 0.4 : 0.25;
+    for (let i = 0; i < data.length; i++) {
+      window._smoothedData[i] += (data[i] - window._smoothedData[i]) * smoothFactor;
+    }
+    const smoothed = window._smoothedData;
 
     let sX = 0;
     let sY = H - (H * spectrumHeight);
@@ -1202,45 +1599,57 @@ const CanvasRenderer = (() => {
       drawHelperLines(sX + sW/2, sY + sH/2, W, H);
     }
 
+    // Terapkan properti glow premium jika diaktifkan
+    if (spectrumGlow) {
+      ctx.shadowBlur = 15 + beatScale * 10; // Bloom intens meningkat saat beat
+      ctx.shadowColor = spectrumColor;
+      ctx.globalCompositeOperation = 'screen'; // Blend mode layar untuk glow lebih terang
+    }
+
     if (spectrumStyle === 'bars') {
       const barW = sW / barCount;
-      const grad = ctx.createLinearGradient(0, sY + sH, 0, sY);
-      grad.addColorStop(0, spectrumColor);
-      grad.addColorStop(1, spectrumColor2);
-      ctx.fillStyle = grad;
-
-      for (let i = 0; i < barCount; i++) {
-        const val = data[i] / 255;
-        const bH = Math.max(2, val * sH);
-        const x = sX + i * barW;
-        ctx.globalAlpha = alpha;
-        if (spectrumGlow) {
-          ctx.shadowBlur = 6;
-          ctx.shadowColor = spectrumColor;
-        }
-        ctx.fillRect(x, sY + sH - bH, barW - 1, bH);
-      }
-      ctx.globalAlpha = 1;
-      ctx.shadowBlur = 0;
-
-    } else if (spectrumStyle === 'wave') {
-      const gradW = ctx.createLinearGradient(sX, 0, sX + sW, 0);
-      gradW.addColorStop(0, spectrumColor);
-      gradW.addColorStop(1, spectrumColor2);
-      ctx.beginPath();
-      ctx.strokeStyle = gradW;
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = specGradV;
+      ctx.lineWidth = Math.max(1, barW * 0.75); // Beri jarak antar bar
+      ctx.lineCap = 'round'; // Ujung membulat yang premium
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 14; ctx.shadowColor = spectrumColor; }
-      const sliceW = sW / data.length;
-      for (let i = 0; i < data.length; i++) {
-        const amp = (data[i] / 255) * sH;
-        const y = sY + sH - amp;
-        if (i === 0) ctx.moveTo(sX, y); else ctx.lineTo(sX + i * sliceW, y);
+      
+      ctx.beginPath();
+      for (let i = 0; i < barCount; i++) {
+        const val = smoothed[i] / 255;
+        const bH = Math.max(ctx.lineWidth, val * sH);
+        const x = sX + i * barW + barW / 2;
+        ctx.moveTo(x, sY + sH - ctx.lineWidth/2);
+        ctx.lineTo(x, sY + sH - bH);
       }
       ctx.stroke();
-      ctx.shadowBlur = 0;
-      ctx.globalAlpha = 1;
+
+    } else if (spectrumStyle === 'wave') {
+      ctx.beginPath();
+      ctx.strokeStyle = specGradH;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.globalAlpha = alpha;
+      
+      const sliceW = sW / smoothed.length;
+      for (let i = 0; i < smoothed.length; i++) {
+        const amp = (smoothed[i] / 255) * sH;
+        const y = sY + sH - amp;
+        
+        // Kontrol kurva bezier halus
+        if (i === 0) {
+          ctx.moveTo(sX, y);
+        } else {
+          const prevAmp = (smoothed[i-1] / 255) * sH;
+          const prevY = sY + sH - prevAmp;
+          const xc = sX + (i - 0.5) * sliceW;
+          const yc = (prevY + y) / 2;
+          ctx.quadraticCurveTo(sX + (i-1)*sliceW, prevY, xc, yc);
+        }
+      }
+      // Garis menuju ujung akhir
+      ctx.lineTo(sX + (smoothed.length-1)*sliceW, sY + sH - (smoothed[smoothed.length-1]/255)*sH);
+      ctx.stroke();
 
     } else if (spectrumStyle === 'circle') {
       const cx = sX + sW/2, cy = sY + sH/2;
@@ -1248,40 +1657,51 @@ const CanvasRenderer = (() => {
       const gradR = ctx.createRadialGradient(cx, cy, baseR, cx, cy, baseR + sH*0.4);
       gradR.addColorStop(0, spectrumColor);
       gradR.addColorStop(1, spectrumColor2);
+      
       ctx.strokeStyle = gradR;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 16; ctx.shadowColor = spectrumColor; }
-      for (let i = 0; i < 256; i++) {
-        const angle = (i / 256) * Math.PI * 2 - Math.PI / 2;
-        const len = (data[Math.floor(i * data.length / 256)] / 255) * sH * 0.4;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(angle)*baseR, cy + Math.sin(angle)*baseR);
-        ctx.lineTo(cx + Math.cos(angle)*(baseR+len), cy + Math.sin(angle)*(baseR+len));
-        ctx.stroke();
+      
+      ctx.beginPath();
+      for (let i = 0; i <= 128; i++) {
+        // Mirrored circle
+        const angle1 = (i / 128) * Math.PI - Math.PI / 2;
+        const angle2 = (-i / 128) * Math.PI - Math.PI / 2;
+        const val = (smoothed[Math.floor(i * smoothed.length / 128)] || 0) / 255;
+        const len = val * sH * 0.4;
+        
+        // Right side
+        ctx.moveTo(cx + Math.cos(angle1)*baseR, cy + Math.sin(angle1)*baseR);
+        ctx.lineTo(cx + Math.cos(angle1)*(baseR+len), cy + Math.sin(angle1)*(baseR+len));
+        // Left side
+        ctx.moveTo(cx + Math.cos(angle2)*baseR, cy + Math.sin(angle2)*baseR);
+        ctx.lineTo(cx + Math.cos(angle2)*(baseR+len), cy + Math.sin(angle2)*(baseR+len));
       }
-      ctx.shadowBlur = 0;
-      ctx.globalAlpha = 1;
+      ctx.stroke();
 
     } else if (spectrumStyle === 'mirror') {
       const barW = sW / barCount;
       const half = sY + sH / 2;
-      if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
-      
       const grad = ctx.createLinearGradient(0, sY, 0, sY + sH);
       grad.addColorStop(0, spectrumColor);
       grad.addColorStop(0.5, spectrumColor2);
       grad.addColorStop(1, spectrumColor);
-      ctx.fillStyle = grad;
+      
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = Math.max(1, barW * 0.75);
+      ctx.lineCap = 'round';
       ctx.globalAlpha = alpha;
 
+      ctx.beginPath();
       for (let i = 0; i < barCount; i++) {
-        const val = data[i] / 255;
-        const bH = Math.max(2, val * (sH/2));
-        ctx.fillRect(sX + i * barW, half - bH, barW - 1, bH * 2);
+        const val = smoothed[i] / 255;
+        const bH = Math.max(ctx.lineWidth/2, val * (sH/2));
+        const x = sX + i * barW + barW/2;
+        ctx.moveTo(x, half - bH);
+        ctx.lineTo(x, half + bH);
       }
-      ctx.globalAlpha = 1;
-      ctx.shadowBlur = 0;
+      ctx.stroke();
 
     } else if (spectrumStyle === 'dots') {
       const dotRadius = Math.max(2, (sW / barCount) * 0.4);
@@ -1532,6 +1952,106 @@ const CanvasRenderer = (() => {
       ctx.stroke();
       ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
+    } else if (['galaxy-dust', 'fireworks', 'comet-storm', 'waterdrop', 'bubbles'].includes(spectrumStyle)) {
+      if (!window._spectrumParticles || window._prevSpectrumStyle !== spectrumStyle) {
+        window._spectrumParticles = [];
+        window._prevSpectrumStyle = spectrumStyle;
+      }
+      let particles = window._spectrumParticles;
+      
+      let sumBass = 0;
+      for (let i = 0; i < 5; i++) sumBass += data[i];
+      const bassBeat = sumBass / (5 * 255);
+      
+      if (spectrumStyle === 'galaxy-dust') {
+         if (getRand() < 0.5 + bassBeat) {
+            particles.push({ x: sX + getRand() * sW, y: sY + getRand() * sH, vx: (getRand() - 0.5) * 2, vy: (getRand() - 0.5) * 2, life: 1, r: getRand() * 3 + bassBeat * 5 });
+         }
+      } else if (spectrumStyle === 'fireworks') {
+         if (bassBeat > 0.8 && getRand() < 0.2) {
+            const fwX = sX + getRand() * sW;
+            const fwY = sY + sH;
+            for(let i=0; i<25; i++) {
+               const angle = getRand() * Math.PI * 2;
+               const speed = getRand() * 8 + 2;
+               particles.push({ x: fwX, y: fwY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 6, life: 1, r: getRand() * 2 + 1 });
+            }
+         }
+      } else if (spectrumStyle === 'comet-storm') {
+         if (getRand() < 0.2 + bassBeat*0.5) {
+            particles.push({ x: sX + getRand() * sW + sW/2, y: sY - 50, vx: - (getRand() * 10 + 5), vy: getRand() * 10 + 5, life: 1, r: getRand() * 3 + 1 });
+         }
+      } else if (spectrumStyle === 'waterdrop') {
+         if (getRand() < 0.1 + bassBeat*0.3) {
+            particles.push({ x: sX + getRand() * sW, y: sY - 20, vx: 0, vy: getRand() * 3 + 2, life: 1, r: getRand() * 3 + 2, drop: true });
+         }
+      } else if (spectrumStyle === 'bubbles') {
+         if (getRand() < 0.3 + bassBeat*0.4) {
+            particles.push({ x: sX + getRand() * sW, y: sY + sH + 20, vx: (getRand() - 0.5) * 1, vy: - (getRand() * 3 + 1 + bassBeat*4), life: 1, r: getRand() * 6 + 2 + bassBeat*12 });
+         }
+      }
+
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 15; ctx.shadowColor = spectrumColor; }
+      
+      const newParticles = [];
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        
+        if (spectrumStyle === 'galaxy-dust') {
+           p.life -= 0.01;
+           ctx.fillStyle = specGradV;
+           ctx.globalAlpha = p.life * alpha;
+           ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+        } else if (spectrumStyle === 'fireworks') {
+           p.vy += 0.15; // gravity
+           p.life -= 0.015;
+           ctx.fillStyle = spectrumColor;
+           ctx.globalAlpha = p.life * alpha;
+           ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+        } else if (spectrumStyle === 'comet-storm') {
+           p.life -= 0.005;
+           ctx.strokeStyle = specGradH;
+           ctx.globalAlpha = p.life * alpha;
+           ctx.lineWidth = p.r;
+           ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx*4, p.y - p.vy*4); ctx.stroke();
+        } else if (spectrumStyle === 'waterdrop') {
+           if (p.drop) {
+              p.vy += 0.15;
+              if (p.y > sY + sH - p.r) {
+                 p.drop = false; p.y = sY + sH - p.r; p.vx = 0; p.vy = 0; p.r = 1; p.life = 1;
+              }
+              ctx.fillStyle = spectrumColor2;
+              ctx.globalAlpha = alpha;
+              ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+           } else {
+              p.r += 2 + bassBeat*3;
+              p.life -= 0.02;
+              ctx.strokeStyle = spectrumColor2;
+              ctx.globalAlpha = p.life * alpha;
+              ctx.lineWidth = 2;
+              ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.stroke();
+           }
+        } else if (spectrumStyle === 'bubbles') {
+           p.life -= 0.005;
+           p.x += Math.sin(p.y * 0.05) * 1.5;
+           ctx.strokeStyle = spectrumColor;
+           ctx.globalAlpha = p.life * alpha;
+           ctx.lineWidth = 1.5;
+           ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.stroke();
+           ctx.beginPath(); ctx.arc(p.x - p.r*0.3, p.y - p.r*0.3, p.r*0.2, 0, Math.PI*2); 
+           ctx.fillStyle = `rgba(255,255,255,${p.life * 0.5 * alpha})`; ctx.fill();
+        }
+        
+        if (p.life > 0 && p.x >= -100 && p.x <= W+100 && p.y >= -100 && p.y <= H+100) {
+           newParticles.push(p);
+        }
+      }
+      window._spectrumParticles = newParticles;
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
     }
 
     ctx.restore();
@@ -1666,7 +2186,7 @@ const CanvasRenderer = (() => {
        if (subPayload.customY !== undefined) baseY = subPayload.customY * H;
     }
 
-    const isScrolling = transformMode !== 'normal';
+    const isScrolling = transformMode === 'scroll-up';
 
     // 3. Setup Transformasi Origin
     ctx.translate(baseX, baseY);
@@ -1674,115 +2194,243 @@ const CanvasRenderer = (() => {
       ctx.rotate((subPayload.rotation * Math.PI) / 180);
     }
     
+    if (subPayload.skewX) {
+      // Miring 3D (Skew X)
+      ctx.transform(1, 0, Math.tan((subPayload.skewX * Math.PI) / 180), 1, 0, 0);
+    }
+    
     if (isScrolling) {
-      if (transformMode === 'tilt-left') {
-        ctx.rotate(-10 * Math.PI / 180);
-        ctx.transform(1, -0.2, 0, 1, 0, 0); // shear
-      } else if (transformMode === 'tilt-right') {
-        ctx.rotate(10 * Math.PI / 180);
-        ctx.transform(1, 0.2, 0, 1, 0, 0);
-      } else if (transformMode === 'scroll-up') {
-        ctx.transform(1, 0, 0, 1.2, 0, 0); 
-      }
+      ctx.transform(1, 0, 0, 1.2, 0, 0); 
     }
 
     const fontName = subPayload.font || 'Inter';
-    ctx.font = `bold ${fontSize}px "${fontName}", sans-serif`;
+    const fontStyle = `${subPayload.isItalic ? 'italic ' : ''}${subPayload.isBold ? 'bold ' : 'normal '}`;
+    ctx.font = `${fontStyle}${fontSize}px "${fontName}", sans-serif`;
     ctx.textAlign = alignVal;
     ctx.textBaseline = 'bottom';
     const pad = fontSize * 0.3;
 
-    // Helper untuk menggambar 1 baris
-    function renderLine(lineText, offsetY, alpha) {
+    // Helper untuk menggambar teks (dengan dukungan otomatis bungkus / word-wrap)
+    function renderLine(lineText, offsetY, alpha, isActive = false, progress = 0) {
       ctx.globalAlpha = alpha;
-      let localX = 0; // relatif ke baseX
-      let localY = offsetY; // relatif ke baseY
+      let localX = 0; 
+      let localY = offsetY; 
       
-      const metrics = ctx.measureText(lineText);
-      let rectX = localX;
-      if (alignVal === 'center') rectX = localX - metrics.width/2;
-      if (alignVal === 'right') rectX = localX - metrics.width;
+      let maxWidth = W * 0.85;
+      if (alignVal === 'left' || alignVal === 'right') maxWidth = W - (fontSize * 3);
       
-      if (style === 'box' || style === 'box-blur') {
-        ctx.fillStyle = style === 'box-blur' ? `rgba(0,0,0,${0.65 * alpha})` : `rgba(0,0,0,${0.82 * alpha})`;
-        ctx.fillRect(rectX - pad, localY - fontSize - pad/2, metrics.width + pad*2, fontSize + pad);
+      const words = lineText.split(' ');
+      const lines = [];
+      let currentLine = words[0] || '';
+      for (let i = 1; i < words.length; i++) {
+        const word = words[i];
+        const width = ctx.measureText(currentLine + " " + word).width;
+        if (width < maxWidth) {
+          currentLine += " " + word;
+        } else {
+          lines.push(currentLine);
+          currentLine = word;
+        }
       }
-      if (style === 'shadow' || style === 'outline' || style === 'box' || style === 'box-blur') {
-        ctx.shadowBlur = style === 'outline' ? 0 : 10;
+      if (currentLine) lines.push(currentLine);
+      if (lines.length === 0) return;
+      
+      const totalChars = lines.join('').length;
+      
+      ctx.save();
+      let scale = isActive ? 1.1 : 0.95;
+      ctx.translate(localX, localY);
+      ctx.scale(scale, scale);
+      
+      let baseColor = color || '#FFD700'; 
+      const lineH = fontSize * 1.4;
+      
+      const totalHeight = lines.length * lineH;
+      let startY = -(totalHeight / 2) + lineH / 2;
+      
+      let charAccum = 0;
+      
+      for (let i = 0; i < lines.length; i++) {
+        const textStr = lines[i];
+        const metrics = ctx.measureText(textStr);
+        let drawX = 0;
+        let drawY = startY + (i * lineH);
+        let dRectX = alignVal === 'center' ? -metrics.width/2 : (alignVal === 'right' ? -metrics.width : 0);
+        
+        // Kalkulasi progres karaoke/typewriter khusus untuk baris ini
+        const lineStartProgress = charAccum / totalChars;
+        const lineEndProgress = (charAccum + textStr.length) / totalChars;
+        let lineProgress = 0;
+        if (progress >= lineEndProgress) lineProgress = 1;
+        else if (progress > lineStartProgress) {
+          lineProgress = (progress - lineStartProgress) / (lineEndProgress - lineStartProgress);
+        }
+        charAccum += textStr.length;
+
+        const isTypewriter = transformMode === 'typewriter' && isActive;
+        
+        if (isTypewriter) {
+           ctx.save();
+           ctx.beginPath();
+           let fillWidth = metrics.width * lineProgress;
+           ctx.rect(dRectX, drawY - fontSize * 1.5, fillWidth, fontSize * 2);
+           ctx.clip();
+        }
+
+        if (style === 'box' || style === 'box-blur') {
+          ctx.fillStyle = style === 'box-blur' ? `rgba(0,0,0,${0.65 * alpha})` : `rgba(0,0,0,${0.82 * alpha})`;
+          ctx.fillRect(dRectX - pad, drawY - fontSize - pad/2, metrics.width + pad*2, fontSize + pad);
+        }
+
+        ctx.shadowBlur = isActive ? 12 : 6;
         ctx.shadowColor = `rgba(0,0,0,${alpha})`;
-        if (style === 'outline') {
+        ctx.shadowOffsetX = 2;
+        ctx.shadowOffsetY = 2;
+
+        if (style === 'outline' || style === 'normal' || !style) {
           ctx.strokeStyle = strokeColor || 'black';
-          ctx.lineWidth = fontSize * 0.08;
-          ctx.strokeText(lineText, localX, localY);
+          ctx.lineWidth = style === 'outline' ? fontSize * 0.15 : fontSize * 0.06;
+          ctx.lineJoin = 'round';
+          ctx.strokeText(textStr, drawX, drawY);
+        } else if (style === '3d') {
+          const depth = Math.max(3, Math.floor(fontSize * 0.12));
+          const sColor = strokeColor || '#000000';
+          ctx.fillStyle = sColor;
+          for (let d = depth; d > 0; d--) {
+            ctx.fillText(textStr, drawX - d, drawY + d);
+          }
+          ctx.strokeStyle = sColor;
+          ctx.lineWidth = fontSize * 0.05;
+          ctx.strokeText(textStr, drawX, drawY);
         }
-      } else if (style === '3d') {
-        const depth = Math.max(3, Math.floor(fontSize * 0.12));
-        const sColor = strokeColor || '#000000';
-        ctx.fillStyle = sColor;
-        for (let i = depth; i > 0; i--) {
-          ctx.fillText(lineText, localX - i, localY + i);
+
+        if (isActive) {
+          if (!isTypewriter) {
+            ctx.fillStyle = 'rgba(255,255,255,0.4)';
+            ctx.fillText(textStr, drawX, drawY);
+          }
+          
+          if (lineProgress > 0) {
+            ctx.save();
+            if (!isTypewriter) {
+               ctx.beginPath();
+               let fillWidth = metrics.width * lineProgress;
+               ctx.rect(dRectX, drawY - fontSize * 1.5, fillWidth, fontSize * 2);
+               ctx.clip();
+            }
+            
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = baseColor;
+            ctx.fillStyle = baseColor;
+            ctx.fillText(textStr, drawX, drawY);
+            ctx.restore();
+          }
+        } else {
+          ctx.fillStyle = 'rgba(200,200,200,0.6)';
+          ctx.fillText(textStr, drawX, drawY);
         }
-        ctx.strokeStyle = sColor;
-        ctx.lineWidth = fontSize * 0.04;
-        ctx.strokeText(lineText, localX, localY);
+        
+        if (isTypewriter) {
+           ctx.restore(); // end clip
+        }
       }
-      ctx.fillStyle = color || 'white';
-      ctx.fillText(lineText, localX, localY);
-      ctx.shadowBlur = 0;
+      
+      ctx.restore();
     }
 
     if (!isScrolling) {
-      // NORMAL MODE: 1 baris aktif saja
-      if (text) renderLine(text, 0, 1);
+      if (text) {
+         let p = 0;
+         let alpha = 1;
+         let offsetY = 0;
+         let localScale = 1;
+         
+         if (currentSubsList.length > 0) {
+            let item = currentSubsList[activeIdx];
+            if (item) {
+               p = (currentTime - item.start) / (item.end - item.start);
+               p = Math.max(0, Math.min(1, p));
+               
+               if (transformMode === 'fade') {
+                 if (p < 0.15) alpha = p / 0.15;
+                 else if (p > 0.85) alpha = (1 - p) / 0.15;
+               } else if (transformMode === 'slide-up') {
+                 if (p < 0.15) { alpha = p / 0.15; offsetY = (1 - p/0.15) * 50; }
+                 else if (p > 0.85) { alpha = (1 - p) / 0.15; offsetY = - ((p-0.85)/0.15) * 50; }
+               } else if (transformMode === 'slide-down') {
+                 if (p < 0.15) { alpha = p / 0.15; offsetY = -(1 - p/0.15) * 50; }
+                 else if (p > 0.85) { alpha = (1 - p) / 0.15; offsetY = ((p-0.85)/0.15) * 50; }
+               } else if (transformMode === 'pop') {
+                 if (p < 0.1) { alpha = p / 0.1; localScale = 0.5 + (p/0.1)*0.5; }
+                 else if (p > 0.9) { alpha = (1 - p) / 0.1; localScale = 1 + ((p-0.9)/0.1)*0.2; }
+               } else if (transformMode === 'pulse') {
+                 localScale = 1 + Math.sin(p * Math.PI * 6) * 0.05;
+               } else if (transformMode === 'bounce') {
+                 offsetY = -Math.abs(Math.sin(p * Math.PI * 8)) * 15;
+               }
+            }
+         }
+         
+         ctx.save();
+         if (localScale !== 1) {
+            ctx.scale(localScale, localScale);
+         }
+         
+         renderLine(text, offsetY, alpha, true, p);
+         ctx.restore();
+      }
     } else {
       // SCROLLING MODE: Multi-baris
       let currentFractionalIndex = 0;
       
-      // Kalkulasi index pergerakan halus (fraksional)
       let idx = currentSubsList.findIndex(s => s.start > currentTime) - 1;
       if (idx < 0) {
-        // Sebelum lagu dimulai
         const first = currentSubsList[0];
         let p = (first && first.start > 0) ? (currentTime / first.start) : 1;
         currentFractionalIndex = -1 + Math.max(0, Math.min(p, 1));
       } else {
         const item = currentSubsList[idx];
         if (currentTime <= item.end) {
-           // Sedang bernyanyi (maju perlahan dari idx ke idx + 0.5)
            let p = (currentTime - item.start) / (item.end - item.start);
            currentFractionalIndex = idx + p * 0.5;
         } else {
-           // Jeda / gap antar lirik (maju cepat dari idx + 0.5 ke idx + 1)
            const nextItem = currentSubsList[idx+1];
            if (nextItem) {
              let gap = nextItem.start - item.end;
              let p = (currentTime - item.end) / gap;
              currentFractionalIndex = idx + 0.5 + p * 0.5;
            } else {
-             currentFractionalIndex = idx + 0.5; // lagu selesai
+             currentFractionalIndex = idx + 0.5;
            }
         }
       }
 
-      const lineSpacing = fontSize * 1.6;
+      // Jarak antar baris diperlebar sedikit karena efek scale
+      const lineSpacing = fontSize * 1.8;
 
-      // Render 3 baris ke belakang, baris aktif, dan 3 baris ke depan
       let centerIdx = Math.round(currentFractionalIndex);
       for (let i = centerIdx - 3; i <= centerIdx + 3; i++) {
         if (i < 0 || i >= currentSubsList.length) continue;
         const lineItem = currentSubsList[i];
         
-        // Posisi Y dinamis
         let offsetY = (i - currentFractionalIndex) * lineSpacing;
         
-        // Efek fade-out makin jauh dari tengah makin transparan
         let dist = Math.abs(offsetY);
         let alpha = 1 - (dist / (lineSpacing * 2.5));
         if (alpha < 0) alpha = 0;
         if (alpha > 1) alpha = 1;
 
         if (alpha > 0) {
-           renderLine(lineItem.text, offsetY, alpha);
+           let isLineActive = (i === centerIdx && currentTime >= lineItem.start && currentTime <= lineItem.end);
+           let progress = 0;
+           if (isLineActive) {
+             progress = (currentTime - lineItem.start) / (lineItem.end - lineItem.start);
+             progress = Math.max(0, Math.min(1, progress));
+           } else if (currentTime > lineItem.end) {
+             progress = 1; // Sudah lewat
+           }
+           
+           renderLine(lineItem.text, offsetY, alpha, isLineActive, progress);
         }
       }
     }
@@ -1797,6 +2445,49 @@ const CanvasRenderer = (() => {
   function setLogoAnim(mode, speed) {
     logoAnimMode = mode;
     logoAnimSpeed = speed;
+  }
+  function drawProgressRing(W, H, t) {
+    const conf = window.ProgressRingConfig;
+    if (!conf || !conf.enabled) return;
+
+    let progress = 0;
+    if (window.AudioEngine && window.AudioEngine.getTotalDuration) {
+      const dur = window.AudioEngine.getTotalDuration();
+      if (dur > 0) {
+         progress = Math.min(1, Math.max(0, t / dur));
+      }
+    }
+
+    ctx.save();
+    let cx = W / 2;
+    if (logoEnabled && logoItem) {
+      cx = (logoItem.customX !== undefined) ? logoItem.customX : W / 2;
+    }
+
+    const cy = (conf.posY / 100) * H;
+    const r = conf.radius;
+
+    // Draw background track
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+    ctx.lineWidth = conf.thickness;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.stroke();
+
+    // Draw progress arc
+    if (progress > 0) {
+      ctx.beginPath();
+      const startAngle = -Math.PI / 2;
+      const endAngle = startAngle + (progress * 2 * Math.PI);
+      ctx.arc(cx, cy, r, startAngle, endAngle);
+      ctx.lineWidth = conf.thickness;
+      ctx.strokeStyle = conf.color;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = conf.color;
+      ctx.shadowBlur = 15;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawLogo(W, H, t) {
@@ -1878,7 +2569,7 @@ const CanvasRenderer = (() => {
         beatDemoInterval = setInterval(() => {
           const isAudioPlaying = window.AudioEngine?.isPlaying;
           if (!isAudioPlaying) {
-            onBeatHit({ normalized: 0.55 + Math.random() * 0.45 });
+            onBeatHit({ normalized: 0.55 + getRand() * 0.45 });
           }
         }, 550);
       }
@@ -1891,6 +2582,18 @@ const CanvasRenderer = (() => {
       beatOldFilm = 0; beatGrayscale = 0; beatGlowBurst = 0; beatRain = 0; beatSmoke = 0;
     }
   }
+
+  function resetEffectsState() {
+    beatScale = 1.0; beatFlash = 0; beatShakeX = 0; beatShakeY = 0;
+    beatColorShift = 0; beatBlurVal = 0; beatVignette = 0; beatInvert = 0; beatChromatic = 0;
+    beatOldFilm = 0; beatGrayscale = 0; beatGlowBurst = 0;
+    beatRain = _rainBase; beatSmoke = _smokeBase;
+    logoScale = 1.0; logoGlow = 0;
+    if (particlesEnabled) {
+      initParticles(); // Reset particles positions
+    }
+  }
+
   function setLogo(imgEl, config) {
     logoItem = { img: imgEl, ...config };
     logoEnabled = !!imgEl;
@@ -1914,17 +2617,60 @@ const CanvasRenderer = (() => {
   }
 
   // ── PARTICLE SYSTEM ───────────────────────────────────────────
-  function createParticle(W, H, burst) {
+  function createParticle(W, H, burst, overrideType) {
+    const type = overrideType || particleConfig.type;
+    let x = burst ? W * (0.1 + getRand() * 0.8) : getRand() * W;
+    let y = burst ? H * (0.2 + getRand() * 0.6) : getRand() * H;
+    let vx = (getRand() - 0.5) * (burst ? 10 : 1.5);
+    let vy = burst ? -(getRand() * 7 + 2) : (getRand() - 0.7) * 1.5;
+    let z = 1;
+    let size = getRand() * (burst ? 5 : 3) + 1.5;
+    let life = burst ? 1 : getRand();
+    let decay = (burst ? 0.025 : 0.003) + getRand() * 0.01;
+    let stage = 0; // For multi-stage (e.g., fireworks)
+    
+    // Type specific spawning rules
+    if (type === 'fountain') {
+      x = W / 2 + (getRand() - 0.5) * 50;
+      y = H + 20;
+      vy = -(getRand() * 15 + 10);
+      vx = (getRand() - 0.5) * 4;
+      decay = 0.015;
+      life = 1;
+    } else if (type === 'fireworks') {
+      if (burst) {
+         // Shoot up stage
+         x = W * (0.2 + getRand() * 0.6);
+         y = H + 10;
+         vy = -(getRand() * 10 + 15);
+         vx = (getRand() - 0.5) * 2;
+         stage = 1; 
+         decay = 0.02;
+         life = 1;
+         size = 3;
+      }
+    } else if (type === 'snow_3d' || type === 'starfield_warp') {
+      x = (getRand() - 0.5) * W * 2;
+      y = (getRand() - 0.5) * H * 2;
+      z = getRand() * 1000 + 100;
+      if (type === 'starfield_warp') z = getRand() * 2000 + 100;
+      vx = 0; vy = 0;
+      life = 1;
+      decay = 0; // Handled by Z
+    } else if (type === 'leaf_fall' || type === 'star_float') {
+      y = burst ? getRand() * H : -20;
+      vy = getRand() * 2 + 1;
+      vx = (getRand() - 0.5) * 2;
+    }
+
     return {
-      x: burst ? W * (0.1 + Math.random() * 0.8) : Math.random() * W,
-      y: burst ? H * (0.2 + Math.random() * 0.6) : Math.random() * H,
-      vx: (Math.random() - 0.5) * (burst ? 10 : 1.5),
-      vy: burst ? -(Math.random() * 7 + 2) : (Math.random() - 0.7) * 1.5,
-      size: Math.random() * (burst ? 5 : 3) + 1.5,
-      life: burst ? 1 : Math.random(),
-      decay: (burst ? 0.025 : 0.003) + Math.random() * 0.01,
-      rotation: Math.random() * Math.PI * 2,
-      rotSpeed: (Math.random() - 0.5) * 0.12,
+      x, y, z, vx, vy, size, life, decay, stage,
+      type: type, // Store type to allow mixed types (e.g., firework explosion)
+      history: [],
+      rotation: getRand() * Math.PI * 2,
+      rotSpeed: (getRand() - 0.5) * 0.12,
+      seed: getRand() * 100, // Untuk gerakan organik (wobble)
+      colorId: Math.floor(getRand() * 6) // Pre-pick a color index for confetti/fireworks
     };
   }
 
@@ -1937,23 +2683,89 @@ const CanvasRenderer = (() => {
   function updateParticles() {
     if (!particlesEnabled) return;
     const W = canvas.width, H = canvas.height;
+    const t = performance.now() / 1000;
     
     let spdMult = 1;
     if (particleConfig.beatSync && logoScale > 1.0) {
-      // Use logoScale as a generic beat intensity tracker for particle speed
       spdMult = 1 + (logoScale - 1.0) * 10;
     }
 
+    // Keep history length small for trails
+    const maxHistory = 10;
+
     for (let i = 0; i < particleSystem.length; i++) {
       const p = particleSystem[i];
-      p.x += p.vx * spdMult;
-      p.y += p.vy * spdMult;
-      p.vy += 0.06 * spdMult; // gravity scales too
+      const type = p.type || particleConfig.type;
+      
+      // Save history for trail-based types
+      if (['triangle_dash', 'chevron_dash', 'comet', 'heart', 'leaf', 'star_tail', 'diamond_tail', 'ring_tail'].includes(type)) {
+        p.history.push({x: p.x, y: p.y});
+        if (p.history.length > maxHistory) p.history.shift();
+      }
 
-      p.life -= p.decay;
-      p.rotation += p.rotSpeed;
-      if (p.life <= 0 || p.y > H + 20) {
-        particleSystem[i] = createParticle(W, H, false);
+      if (type === 'fireworks') {
+        if (p.stage === 1) { // Shooting up
+          p.x += p.vx * spdMult;
+          p.y += p.vy * spdMult;
+          p.vy += 0.2 * spdMult; // Gravity
+          p.life -= p.decay;
+          if (p.vy >= -2 || p.life <= 0) { // Explode
+            p.stage = 2;
+            p.life = 0; // Kill original shell
+            if (!window.Encoder?.isEncoding) { // Don't spawn too many in encoder to prevent extreme lag
+               for(let j=0; j<20; j++) {
+                 const ex = createParticle(W, H, true, 'confetti');
+                 ex.x = p.x; ex.y = p.y;
+                 ex.vx = (getRand() - 0.5) * 8;
+                 ex.vy = (getRand() - 0.5) * 8;
+                 ex.decay = 0.01 + getRand() * 0.02;
+                 ex.colorId = p.colorId;
+                 particleSystem.push(ex);
+               }
+            }
+          }
+        }
+      } else if (type === 'snow_3d' || type === 'starfield_warp') {
+        const speedZ = (type === 'starfield_warp') ? 20 * spdMult : 5 * spdMult;
+        p.z -= speedZ;
+        if (p.z <= 0) p.z = 1000 + getRand() * 1000;
+      } else if (type === 'twinkle') {
+        // Just fade in and out based on sine wave, no movement
+        p.life -= p.decay;
+      } else if (type === 'floating_embers') {
+        p.x += p.vx * spdMult + Math.sin(t * 2 + p.seed) * 1.5;
+        p.y -= Math.abs(p.vy) * spdMult;
+        p.life -= p.decay;
+      } else {
+        // Standard gravity / wobble
+        const wobble = (type === 'leaf_fall' || type === 'leaf') ? Math.sin(t * 3 + p.seed) * 3 : Math.sin(t * 3 + p.seed) * 1.2;
+        p.x += (p.vx + wobble) * spdMult;
+        p.y += p.vy * spdMult;
+        
+        if (type === 'radial_explosion') {
+          // No gravity, just expand
+        } else if (type === 'fountain') {
+          p.vy += 0.4 * spdMult;
+        } else if (type === 'leaf_fall' || type === 'star_float') {
+           // Light gravity/drift
+           p.vy += 0.01 * spdMult;
+           if (p.vy > 3) p.vy = 3; 
+        } else {
+          p.vy += 0.06 * spdMult; // Standard gravity
+        }
+        
+        p.life -= p.decay;
+        p.rotation += p.rotSpeed;
+      }
+
+      // Respawn logic
+      if (p.life <= 0 || p.y > H + 50 || p.y < -50 || p.x < -50 || p.x > W + 50) {
+        if (p.stage !== 2) { // Don't respawn firework explosion bits
+           particleSystem[i] = createParticle(W, H, false);
+        } else {
+           particleSystem.splice(i, 1);
+           i--;
+        }
       }
     }
   }
@@ -1961,76 +2773,219 @@ const CanvasRenderer = (() => {
   function burstParticles(count) {
     if (!canvas) return;
     const W = canvas.width, H = canvas.height;
-    for (let i = 0; i < count; i++) {
+    
+    // Custom burst counts for heavy particles
+    let actualCount = count;
+    if (particleConfig.type === 'fireworks') actualCount = Math.max(1, Math.floor(count / 5)); // Fewer rockets
+    else if (particleConfig.type === 'snow_3d' || particleConfig.type === 'starfield_warp') actualCount = 0; // Don't burst 3D fields
+    else if (particleConfig.type === 'fountain') actualCount = count * 2; // More water droplets
+    
+    for (let i = 0; i < actualCount; i++) {
       particleSystem.push(createParticle(W, H, true));
     }
-    // Cap total
-    if (particleSystem.length > particleConfig.count * 4) {
-      particleSystem.splice(0, particleSystem.length - particleConfig.count * 2);
+    
+    // Limit max particles based on type to prevent lag
+    let maxParticles = particleConfig.count * 4;
+    if (particleConfig.type === 'fireworks') maxParticles = particleConfig.count * 8; // allow more confetti
+    
+    if (particleSystem.length > maxParticles) {
+      particleSystem.splice(0, particleSystem.length - maxParticles + (particleConfig.count/2));
     }
   }
 
   function drawParticles(W, H) {
     if (!particlesEnabled || particleSystem.length === 0) return;
     ctx.save();
+    
+    // Terapkan efek glow/neon pada seluruh partikel
+    ctx.globalCompositeOperation = 'screen';
+    ctx.shadowBlur = 12;
+    
     const colors = ['#ff6b6b','#ffd93d','#6bcb77','#4d96ff','#ff6bff','#ffb347'];
     particleSystem.forEach(p => {
       if (p.life <= 0) return;
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.life);
-      ctx.translate(p.x, p.y);
+      const type = p.type || particleConfig.type;
+      let drawS = p.size;
+      
+      // 3D Scaling
+      if (type === 'snow_3d' || type === 'starfield_warp') {
+         if (p.z <= 0) p.z = 1;
+         const scale = 500 / p.z;
+         drawS = s * scale;
+         ctx.translate(p.x * scale, p.y * scale);
+      } else {
+         ctx.translate(p.x, p.y);
+      }
+      
       ctx.rotate(p.rotation);
-      const s = p.size;
-      ctx.fillStyle = particleConfig.color;
+      
+      // Draw history trails first
+      if (p.history && p.history.length > 1) {
+         ctx.save();
+         ctx.setTransform(1, 0, 0, 1, 0, 0); // Reset transform to draw world coords
+         ctx.beginPath();
+         ctx.moveTo(p.history[0].x, p.history[0].y);
+         for(let j=1; j<p.history.length; j++) {
+            ctx.lineTo(p.history[j].x, p.history[j].y);
+         }
+         ctx.lineTo(p.x, p.y);
+         ctx.strokeStyle = particleConfig.color;
+         ctx.lineWidth = drawS * 0.8;
+         ctx.globalAlpha = Math.max(0, p.life * 0.5);
+         ctx.stroke();
+         ctx.restore();
+      }
 
-      switch (particleConfig.type) {
-        case 'star': {
+      ctx.fillStyle = particleConfig.color;
+      ctx.shadowColor = particleConfig.color;
+
+      switch (type) {
+        case 'radial_explosion':
+        case 'fountain':
+        case 'floating_embers':
+        case 'comet':
+        case 'circle': {
+          if (type === 'floating_embers') {
+             ctx.fillStyle = colors[p.colorId % 3]; // Fiery colors
+             ctx.shadowColor = ctx.fillStyle;
+          }
+          ctx.beginPath();
+          ctx.arc(0, 0, drawS, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+        case 'twinkle': {
+          ctx.beginPath();
+          ctx.arc(0, 0, drawS, 0, Math.PI * 2);
+          ctx.globalAlpha = Math.max(0, p.life * (Math.sin(performance.now()/200 + p.seed)*0.5+0.5));
+          ctx.fill();
+          break;
+        }
+        case 'starfield_warp': {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, drawS, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+        case 'fireworks': {
+          if (p.stage === 1) {
+             ctx.fillStyle = '#ffffff'; // ascending rocket
+             ctx.beginPath();
+             ctx.arc(0, 0, drawS, 0, Math.PI * 2);
+             ctx.fill();
+          }
+          break; // Explosion is handled by 'confetti' child particles
+        }
+        case 'confetti': {
+          const c = colors[p.colorId % colors.length];
+          ctx.fillStyle = c;
+          ctx.shadowColor = c;
+          ctx.fillRect(-drawS, -drawS * 0.4, drawS * 2, drawS * 0.8);
+          break;
+        }
+        case 'star':
+        case 'star_tail':
+        case 'star_float': {
           ctx.beginPath();
           for (let i = 0; i < 5; i++) {
             const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
             const a2 = a + Math.PI / 5;
-            if (i === 0) ctx.moveTo(Math.cos(a)*s, Math.sin(a)*s);
-            else ctx.lineTo(Math.cos(a)*s, Math.sin(a)*s);
-            ctx.lineTo(Math.cos(a2)*s*0.4, Math.sin(a2)*s*0.4);
+            if (i === 0) ctx.moveTo(Math.cos(a)*drawS, Math.sin(a)*drawS);
+            else ctx.lineTo(Math.cos(a)*drawS, Math.sin(a)*drawS);
+            ctx.lineTo(Math.cos(a2)*drawS*0.4, Math.sin(a2)*drawS*0.4);
           }
           ctx.closePath();
           ctx.fill();
           break;
         }
-        case 'circle': {
+        case 'triangle_dash': {
           ctx.beginPath();
-          ctx.arc(0, 0, s, 0, Math.PI * 2);
+          ctx.moveTo(drawS, 0);
+          ctx.lineTo(-drawS, drawS*0.6);
+          ctx.lineTo(-drawS, -drawS*0.6);
+          ctx.closePath();
           ctx.fill();
           break;
         }
+        case 'chevron_dash': {
+          ctx.beginPath();
+          ctx.moveTo(drawS, 0);
+          ctx.lineTo(-drawS*0.5, drawS);
+          ctx.lineTo(-drawS, drawS*0.8);
+          ctx.lineTo(drawS*0.5, 0);
+          ctx.lineTo(-drawS, -drawS*0.8);
+          ctx.lineTo(-drawS*0.5, -drawS);
+          ctx.closePath();
+          ctx.fill();
+          break;
+        }
+        case 'diamond_tail': {
+          ctx.beginPath();
+          ctx.moveTo(0, -drawS);
+          ctx.lineTo(drawS*0.7, 0);
+          ctx.lineTo(0, drawS);
+          ctx.lineTo(-drawS*0.7, 0);
+          ctx.closePath();
+          ctx.fill();
+          break;
+        }
+        case 'ring_tail': {
+          ctx.beginPath();
+          ctx.arc(0, 0, drawS, 0, Math.PI * 2);
+          ctx.lineWidth = drawS * 0.4;
+          ctx.strokeStyle = particleConfig.color;
+          ctx.stroke();
+          break;
+        }
+        case 'heart': {
+          ctx.beginPath();
+          const hs = drawS * 0.5;
+          ctx.moveTo(0, hs);
+          ctx.bezierCurveTo(hs, -hs, 2.5*hs, hs, 0, 3*hs);
+          ctx.bezierCurveTo(-2.5*hs, hs, -hs, -hs, 0, hs);
+          ctx.fill();
+          break;
+        }
+        case 'leaf':
+        case 'leaf_fall': {
+          ctx.fillStyle = '#22c55e'; // Green tint
+          ctx.shadowColor = '#22c55e';
+          ctx.beginPath();
+          ctx.moveTo(0, -drawS);
+          ctx.quadraticCurveTo(drawS, 0, 0, drawS);
+          ctx.quadraticCurveTo(-drawS, 0, 0, -drawS);
+          ctx.fill();
+          break;
+        }
+        case 'snow_3d':
         case 'snow': {
           ctx.strokeStyle = '#ffffff';
+          ctx.shadowColor = '#ffffff';
           ctx.lineWidth = 1;
           for (let i = 0; i < 3; i++) {
             ctx.beginPath();
-            ctx.moveTo(-s, 0); ctx.lineTo(s, 0);
+            ctx.moveTo(-drawS, 0); ctx.lineTo(drawS, 0);
             ctx.stroke();
             ctx.rotate(Math.PI / 3);
           }
           ctx.beginPath();
-          ctx.arc(0, 0, s * 0.2, 0, Math.PI * 2);
+          ctx.arc(0, 0, drawS * 0.2, 0, Math.PI * 2);
           ctx.fillStyle = '#ffffff';
           ctx.fill();
           break;
         }
-        case 'confetti': {
-          ctx.fillStyle = colors[Math.floor(Math.abs(p.x * p.y) % colors.length)];
-          ctx.fillRect(-s, -s * 0.4, s * 2, s * 0.8);
-          break;
-        }
         case 'fire': {
-          const fg = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 2.5);
+          const fg = ctx.createRadialGradient(0, 0, 0, 0, 0, drawS * 2.5);
           fg.addColorStop(0, 'rgba(255,255,180,0.95)');
           fg.addColorStop(0.4, 'rgba(255,120,0,0.8)');
           fg.addColorStop(1, 'rgba(255,0,0,0)');
           ctx.fillStyle = fg;
+          ctx.shadowColor = 'rgba(255,120,0,1)';
           ctx.beginPath();
-          ctx.arc(0, 0, s * 2.5, 0, Math.PI * 2);
+          ctx.arc(0, 0, drawS * 2.5, 0, Math.PI * 2);
           ctx.fill();
           break;
         }
@@ -2094,10 +3049,10 @@ const CanvasRenderer = (() => {
     setSpectrumEnabled, setBeatBg, setLogoAnim,
     setFilter, setAdjustments,       // BUG-D FIX: ekspor fungsi yang sebelumnya hilang
     setFilters: function(){},          // kept for back-compat
-    setParticles,
+    setParticles, resetEffectsState,
     setLogo, setLogoEnabled, setLogoConfig, setLogoBeatReactive,
     setTextItems, setOverlays, setCurrentSubtitle,
-    setCurrentTime,
+    setCurrentTime, resetPRNG,
     get canvas() { return canvas; },
     get ctx() { return ctx; },
     get outputWidth() { return outputWidth; },

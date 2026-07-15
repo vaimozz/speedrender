@@ -288,10 +288,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const treble = parseFloat(document.getElementById('audio-eq-treble')?.value || 0);
     const reverb = parseFloat(document.getElementById('audio-reverb')?.value || 0);
     const comp = document.getElementById('audio-compressor')?.checked || false;
-    AudioEngine.setMastering(bass, treble, reverb, comp);
+    const pan = parseFloat(document.getElementById('audio-pan')?.value || 0);
+    const preset = document.getElementById('audio-preset')?.value || 'default';
+    AudioEngine.setMastering(bass, treble, reverb, comp, pan, preset);
   }
 
-  ['audio-eq-bass', 'audio-eq-treble', 'audio-reverb'].forEach(id => {
+  ['audio-eq-bass', 'audio-eq-treble', 'audio-reverb', 'audio-pan'].forEach(id => {
     document.getElementById(id)?.addEventListener('input', e => {
       const valEl = document.getElementById(id + '-val');
       if (valEl) valEl.textContent = e.target.value + (id.includes('eq') ? 'dB' : '%');
@@ -299,6 +301,39 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
   document.getElementById('audio-compressor')?.addEventListener('change', updateMastering);
+  
+  document.getElementById('audio-preset')?.addEventListener('change', e => {
+    const p = e.target.value;
+    const bass = document.getElementById('audio-eq-bass');
+    const treble = document.getElementById('audio-eq-treble');
+    const reverb = document.getElementById('audio-reverb');
+    const comp = document.getElementById('audio-compressor');
+    const pan = document.getElementById('audio-pan');
+    
+    // Reset all to default first
+    bass.value = 0; treble.value = 0; reverb.value = 0; comp.checked = false; pan.value = 0;
+    
+    if (p === 'bass_boosted') {
+       bass.value = 12; treble.value = 2; comp.checked = true;
+    } else if (p === 'lofi') {
+       bass.value = 4; treble.value = -8; reverb.value = 35;
+    } else if (p === 'podcast') {
+       bass.value = 2; treble.value = 6; comp.checked = true;
+    } else if (p === 'concert') {
+       bass.value = 3; treble.value = 4; reverb.value = 85;
+    } else if (p === '8d') {
+       reverb.value = 20; // light reverb for depth
+    }
+    
+    // update text labels
+    ['audio-eq-bass', 'audio-eq-treble', 'audio-reverb', 'audio-pan'].forEach(id => {
+       const el = document.getElementById(id);
+       const valEl = document.getElementById(id + '-val');
+       if (el && valEl) valEl.textContent = el.value + (id.includes('eq') ? 'dB' : (id.includes('pan') ? '' : '%'));
+    });
+    
+    updateMastering();
+  });
 
   // ── SPECTRUM TOGGLE & CARDS ──────────────────────────────────
   document.getElementById('toggle-spectrum').addEventListener('change', e => {
@@ -365,6 +400,33 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('spectrum-glow')?.checked !== false
     );
   }
+
+  // ⭕ PROGRESS RING 
+  document.getElementById('toggle-progress-ring')?.addEventListener('change', e => {
+    document.getElementById('progress-ring-opts').style.display = e.target.checked ? '' : 'none';
+    updateProgressRing();
+  });
+  ['ring-radius', 'ring-thickness', 'ring-color', 'ring-pos-y'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', e => {
+      const valEl = document.getElementById(id + '-val');
+      if (valEl) {
+         if (id === 'ring-thickness' || id === 'ring-radius') valEl.textContent = e.target.value + 'px';
+         else valEl.textContent = e.target.value + '%';
+      }
+      updateProgressRing();
+    });
+  });
+
+  function updateProgressRing() {
+    window.ProgressRingConfig = {
+      enabled: document.getElementById('toggle-progress-ring')?.checked || false,
+      radius: parseInt(document.getElementById('ring-radius')?.value || 150),
+      thickness: parseInt(document.getElementById('ring-thickness')?.value || 6),
+      color: document.getElementById('ring-color')?.value || '#10B981',
+      posY: parseInt(document.getElementById('ring-pos-y')?.value || 50)
+    };
+  }
+
 
   // ── BEAT BG & CARDS ───────────────────────────────────────────
   document.getElementById('toggle-beat-bg').addEventListener('change', e => {
@@ -437,6 +499,95 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ── TEXT ─────────────────────────────────────────────────────
   // (Fitur tab Teks dihapus dari UI)
+
+  // ── PLAYLIST VISUAL ──────────────────────────────────────────
+  window.PlaylistConfig = {
+    active: false,
+    x: 50,
+    y: 50,
+    fontSize: 32,
+    color: '#FFFFFF',
+    hlColor: '#7C3AED',
+    icon: '▶',
+    fontFamily: 'Inter',
+    style: 'album',
+    align: 'left',
+    blink: false,
+    progressBar: false
+  };
+
+  document.getElementById('playlist-active')?.addEventListener('change', e => {
+    const isActive = e.target.checked;
+    window.PlaylistConfig.active = isActive;
+    document.getElementById('playlist-settings').style.display = isActive ? 'block' : 'none';
+  });
+
+  ['playlist-pos-x', 'playlist-pos-y'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', e => {
+      if (id === 'playlist-pos-x') window.PlaylistConfig.x = parseInt(e.target.value) || 0;
+      if (id === 'playlist-pos-y') window.PlaylistConfig.y = parseInt(e.target.value) || 0;
+    });
+  });
+
+  document.getElementById('playlist-font-size')?.addEventListener('input', e => {
+    document.getElementById('playlist-font-size-val').textContent = e.target.value + 'px';
+    window.PlaylistConfig.fontSize = parseInt(e.target.value) || 32;
+  });
+
+  ['playlist-color', 'playlist-hl-color'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', e => {
+      if (id === 'playlist-color') window.PlaylistConfig.color = e.target.value;
+      if (id === 'playlist-hl-color') window.PlaylistConfig.hlColor = e.target.value;
+    });
+  });
+
+  ['playlist-font', 'playlist-style', 'playlist-align'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', e => {
+      if (id === 'playlist-font') window.PlaylistConfig.fontFamily = e.target.value;
+      if (id === 'playlist-style') window.PlaylistConfig.style = e.target.value;
+      if (id === 'playlist-align') window.PlaylistConfig.align = e.target.value;
+    });
+  });
+
+  ['playlist-blink', 'playlist-progress'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', e => {
+      if (id === 'playlist-blink') window.PlaylistConfig.blink = e.target.checked;
+      if (id === 'playlist-progress') window.PlaylistConfig.progressBar = e.target.checked;
+    });
+  });
+
+  // Ikon Playlist
+  document.getElementById('playlist-icon')?.addEventListener('change', e => {
+    window.PlaylistConfig.icon = e.target.value;
+  });
+
+  // 🎛️ FILTER / POST-PROCESSING 🎛️
+  window.FilterConfig = {
+    brightness: 0,
+    contrast: 100,
+    saturation: 100,
+    warmth: 0,
+    vignette: 0,
+    blur: 0,
+    glow: 0,
+    grain: 0
+  };
+
+  ['brightness', 'contrast', 'saturation', 'warmth', 'vignette', 'blur', 'glow', 'grain'].forEach(f => {
+    const el = document.getElementById('filter-' + f);
+    if (el) {
+      el.addEventListener('input', e => {
+        let val = parseInt(e.target.value) || 0;
+        window.FilterConfig[f] = val;
+        
+        let displayVal = val;
+        if (f === 'contrast' || f === 'saturation') displayVal = (val / 100).toFixed(2);
+        
+        const valEl = document.getElementById('filter-' + f + '-val');
+        if (valEl) valEl.textContent = displayVal;
+      });
+    }
+  });
 
   // ── LOGO ─────────────────────────────────────────────────────
   // Logo controls
@@ -671,18 +822,21 @@ document.addEventListener('DOMContentLoaded', () => {
       highlightColor: document.getElementById('highlight-color').value,
       strokeColor: document.getElementById('stroke-color').value,
       boxStyle: document.getElementById('sub-box-style')?.value || 'shadow',
-      transformMode: document.getElementById('sub-transform-mode')?.value || 'normal',
+      transformMode: document.querySelector('#sub-animation-grid .pill-anim.active')?.dataset.anim || 'normal',
       align: document.querySelector('.pill-group [data-align].active')?.dataset.align || 'center',
       // BUG-011 FIX: dataset.pos_y tidak valid — JS dataset mengonversi data-pos-y ke posY (camelCase)
       posY: document.querySelector('.pill-group [data-pos-y].active')?.dataset.posY || 'bottom',
       rotation: parseInt(document.getElementById('sub-rotation')?.value || 0),
+      skewX: parseInt(document.getElementById('sub-skew-x')?.value || 0),
       highlightMode: document.querySelector('input[name="highlight-mode"]:checked')?.value || 'word',
+      isBold: document.getElementById('sub-bold')?.checked ?? true,
+      isItalic: document.getElementById('sub-italic')?.checked ?? false,
       active: document.getElementById('lyrics-active').checked
     });
   }
 
   // Attach event listeners to all style inputs
-  ['sub-font', 'text-color', 'highlight-color', 'stroke-color', 'sub-box-style', 'sub-transform-mode', 'sub-rotation'].forEach(id => {
+  ['sub-font', 'text-color', 'highlight-color', 'stroke-color', 'sub-box-style', 'sub-rotation'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
       el.addEventListener('input', (e) => {
@@ -696,8 +850,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   document.getElementById('lyrics-active')?.addEventListener('change', syncSubtitleStyle);
-  document.querySelectorAll('#tab-lirik .pill, #tab-lirik input[type="radio"]').forEach(el => {
-    el.addEventListener('click', () => setTimeout(syncSubtitleStyle, 50)); // let pill logic run first
+  document.querySelectorAll('#tab-lirik .pill, #tab-lirik input[type="radio"], #sub-animation-grid .pill-anim').forEach(el => {
+    el.addEventListener('click', (e) => {
+      if (el.classList.contains('pill-anim')) {
+        document.querySelectorAll('#sub-animation-grid .pill-anim').forEach(p => p.classList.remove('active'));
+        el.classList.add('active');
+      }
+      setTimeout(syncSubtitleStyle, 50);
+    }); // let pill logic run first
   });
 
   // Track audio file for Groq
@@ -718,6 +878,23 @@ document.addEventListener('DOMContentLoaded', () => {
       if (window._previewVideo) window._previewVideo.pause();
       window.AudioEngine?.pause();
     }
+  });
+
+  document.getElementById('prev-stop').addEventListener('click', () => {
+    previewIsPlaying = false;
+    document.getElementById('prev-play-pause').textContent = '▶';
+    
+    if (window._previewVideo) {
+      window._previewVideo.pause();
+      window._previewVideo.currentTime = 0;
+    }
+    if (window.AudioEngine) {
+      window.AudioEngine.pause();
+      window.AudioEngine.setPauseOffset(0);
+    }
+    
+    window.Timeline?.updatePlayhead(0);
+    window.CanvasRenderer?.drawFrame(0);
   });
   document.getElementById('btn-preview-play').addEventListener('click', () => {
     document.getElementById('prev-play-pause').click();
@@ -753,8 +930,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   document.getElementById('prev-fullscreen').addEventListener('click', () => {
-    const cv = document.getElementById('main-canvas');
-    if (cv.requestFullscreen) cv.requestFullscreen();
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else {
+      const wrap = document.getElementById('canvas-wrap');
+      if (wrap.requestFullscreen) wrap.requestFullscreen();
+    }
+  });
+  document.addEventListener('fullscreenchange', () => {
+    document.getElementById('prev-fullscreen').textContent = document.fullscreenElement ? '✖' : '⛶';
+    document.getElementById('prev-fullscreen').title = document.fullscreenElement ? 'Keluar Layar Penuh' : 'Layar Penuh';
   });
 
   // Update time display

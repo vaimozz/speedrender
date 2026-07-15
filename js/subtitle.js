@@ -192,9 +192,11 @@ const SubtitleEngine = (() => {
         style:    subStyle.boxStyle || subStyle.style || 'shadow',
         // FIX LIRIK: subStyle pakai 'position', tapi drawSubtitle expects 'posY'
         posY:     subStyle.posY || subStyle.position || 'bottom',
-        customX:  subStyle.customX,
         customY:  subStyle.customY,
         align:    subStyle.align || 'center',
+        isBold:   subStyle.isBold ?? true,
+        isItalic: subStyle.isItalic ?? false,
+        skewX:    subStyle.skewX || 0,
         // FIX LIRIK: default active = true (tampil), bukan false (tersembunyi)
         active:   subStyle.active !== false,
         allSubs:  subtitles,
@@ -216,7 +218,10 @@ const SubtitleEngine = (() => {
         posY: subStyle.posY || subStyle.position || 'bottom',
         customX: subStyle.customX,
         customY: subStyle.customY,
-        align: subStyle.align || 'center'
+        align: subStyle.align || 'center',
+        isBold: subStyle.isBold ?? true,
+        isItalic: subStyle.isItalic ?? false,
+        skewX: subStyle.skewX || 0
       });
     }
   }

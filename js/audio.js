@@ -30,8 +30,10 @@ const AudioEngine = (() => {
   let masteringTreble = 0;
   let masteringReverb = 0; // 0-1
   let masteringCompressor = false;
+  let masteringPan = 0; // -1 to 1
+  let masteringPreset = 'default';
   
-  let bassEQ, trebleEQ, compressor, convolver, reverbDry, reverbWet;
+  let bassEQ, trebleEQ, compressor, convolver, reverbDry, reverbWet, pannerNode;
   
   let globalStartOffset = 0; // Where in the total playlist we started playing
   let contextTimeAtStart = 0;
@@ -63,6 +65,10 @@ const AudioEngine = (() => {
       compressor.threshold.value = masteringCompressor ? -24 : 0;
       compressor.ratio.value = masteringCompressor ? 4 : 1;
 
+      // Stereo Panner for 8D Audio
+      pannerNode = audioCtx.createStereoPanner();
+      pannerNode.pan.value = masteringPan;
+
       convolver = audioCtx.createConvolver();
       // Generate simple impulse response
       const length = audioCtx.sampleRate * 2;
@@ -82,13 +88,15 @@ const AudioEngine = (() => {
       gainNode = audioCtx.createGain();
       gainNode.gain.value = 1.0;
 
-      // Connect: analyser -> EQ -> Comp -> Split(Dry/Wet) -> gainNode -> destination
+      // Connect: analyser -> EQ -> Comp -> Panner -> Split(Dry/Wet) -> gainNode -> destination
       analyser.connect(bassEQ);
       bassEQ.connect(trebleEQ);
       trebleEQ.connect(compressor);
 
-      compressor.connect(reverbDry);
-      compressor.connect(convolver);
+      compressor.connect(pannerNode);
+
+      pannerNode.connect(reverbDry);
+      pannerNode.connect(convolver);
       convolver.connect(reverbWet);
 
       reverbDry.connect(gainNode);
@@ -106,6 +114,12 @@ const AudioEngine = (() => {
   function audioEngineLoop() {
     engineLoopId = requestAnimationFrame(audioEngineLoop);
     if (!analyser || !isPlaying) return;
+    
+    // 8D Audio Realtime Pan (Oscillate every 8 seconds)
+    if (masteringPreset === '8d' && pannerNode) {
+      const t = getCurrentTime();
+      pannerNode.pan.value = Math.sin((t / 8) * Math.PI * 2);
+    }
     
     const bufLen = analyser.frequencyBinCount;
     const dataArr = new Uint8Array(bufLen);
@@ -222,6 +236,10 @@ const AudioEngine = (() => {
     stopAll();
   }
 
+  function setPauseOffset(t) {
+    pauseOffset = Math.max(0, t);
+  }
+
   function resume() {
     if (isPlaying) return;
     playFrom(pauseOffset);
@@ -233,11 +251,13 @@ const AudioEngine = (() => {
     return globalStartOffset + (audioCtx.currentTime - contextTimeAtStart);
   }
 
-  function setMastering(bass, treble, reverbPct, useCompressor) {
+  function setMastering(bass, treble, reverbPct, useCompressor, pan, preset) {
     masteringBass = bass;
     masteringTreble = treble;
     masteringReverb = reverbPct / 100;
     masteringCompressor = useCompressor;
+    masteringPan = pan / 100;
+    masteringPreset = preset || 'default';
 
     if (bassEQ) bassEQ.gain.value = bass;
     if (trebleEQ) trebleEQ.gain.value = treble;
@@ -249,6 +269,13 @@ const AudioEngine = (() => {
       } else {
         compressor.threshold.value = 0;
         compressor.ratio.value = 1;
+      }
+    }
+    
+    if (pannerNode) {
+      // If not 8d, set manual pan
+      if (masteringPreset !== '8d') {
+        pannerNode.pan.value = masteringPan;
       }
     }
     
@@ -289,6 +316,21 @@ const AudioEngine = (() => {
     oComp.threshold.value = masteringCompressor ? -24 : 0;
     oComp.ratio.value = masteringCompressor ? 4 : 1;
 
+    const oPanNode = offlineCtx.createStereoPanner();
+    if (masteringPreset === '8d') {
+      // Create a sine wave curve for the 8D audio pan throughout the entire render
+      const curveLength = Math.ceil(targetDurationSeconds * 2); // 2 points per second is enough
+      const panCurve = new Float32Array(curveLength);
+      for (let i = 0; i < curveLength; i++) {
+        // time at this point
+        const t = (i / (curveLength - 1)) * targetDurationSeconds;
+        panCurve[i] = Math.sin((t / 8) * Math.PI * 2);
+      }
+      oPanNode.pan.setValueCurveAtTime(panCurve, 0, targetDurationSeconds);
+    } else {
+      oPanNode.pan.value = masteringPan;
+    }
+
     const oConv = offlineCtx.createConvolver();
     const ilength = sampleRate * 2;
     const iBuf = offlineCtx.createBuffer(2, ilength, sampleRate);
@@ -307,8 +349,9 @@ const AudioEngine = (() => {
     mixGain.connect(oBassEQ);
     oBassEQ.connect(oTrebleEQ);
     oTrebleEQ.connect(oComp);
-    oComp.connect(oRDry);
-    oComp.connect(oConv);
+    oComp.connect(oPanNode);
+    oPanNode.connect(oRDry);
+    oPanNode.connect(oConv);
     oConv.connect(oRWet);
     oRDry.connect(offlineCtx.destination);
     oRWet.connect(offlineCtx.destination);
@@ -511,6 +554,13 @@ const AudioEngine = (() => {
   function offBeat(cb) { beatCallbacks = beatCallbacks.filter(c => c !== cb); }
   function getBeatDecay() { return beatDecay; }
   function setBeatSensitivity(v) { beatSensitivity = SR_Utils.clamp(v, 1, 10); }
+  function resetBeatState() {
+    lastBeatTime = 0;
+    beatDecay = 0;
+    peakHistory.fill(0);
+    offlineSpectrumSmoothing = null;
+    lastOfflineTime = -1;
+  }
 
   function currentAudioId() {
     return audioBuffers[currentIndex]?.id;
@@ -551,8 +601,11 @@ const AudioEngine = (() => {
 
   let offlineSpectrumSmoothing = null;
   let lastOfflineTime = -1;
+  let lastOfflineData = null; // Cache to prevent double FFT per frame
 
   function getOfflineFreqData(t) {
+    if (t === lastOfflineTime && lastOfflineData) return lastOfflineData;
+    
     const binCount = FFT_SIZE / 2; // 1024 bins like realtime analyser
     const arr = new Uint8Array(binCount); 
     if (audioBuffers.length === 0) return arr;
@@ -597,6 +650,7 @@ const AudioEngine = (() => {
       arr[i] = offlineSpectrumSmoothing[i];
     }
 
+    lastOfflineData = arr;
     return arr;
   }
 
@@ -633,10 +687,11 @@ const AudioEngine = (() => {
 
   return {
     loadAudioFile, removeAudio, shuffleAudio, setVolume, setMuted,
-    playFrom, pause, resume, stopAll, getCurrentTime, getTotalDuration,
+    playFrom, pause, resume, stopAll, getCurrentTime, getTotalDuration, setPauseOffset,
     startSpectrum, stopSpectrum, getFreqData, getWaveData, setBeatSensitivity,
     onBeat, offBeat, getBeatDecay,
     generateOfflineMix, detectBeatOffline, setMastering,
+    resetBeatState,
     get audioBuffers() { return audioBuffers; },
     get bpmData() { return bpmData; },
     get isPlaying() { return isPlaying; },

@@ -122,7 +122,7 @@ const Encoder = (() => {
           width, height,
           bitrate,
           framerate: fps,
-          hardwareAcceleration: hwAccel || 'prefer-hardware',
+          hardwareAcceleration: hwAccel || 'prefer-hardware'
         });
 
         SR_Utils.appendLog(`[WebCodecs] Codec: ${codecStr} | Bitrate: ${(bitrate/1e6).toFixed(1)} Mbps`, 'info');
@@ -131,6 +131,12 @@ const Encoder = (() => {
         // Ambil canvas SEKALI di luar loop (bukan tiap frame)
         const canvas = window.CanvasRenderer?.canvas;
         if (!canvas) throw new Error('Canvas tidak tersedia untuk render');
+
+        if (window.AudioEngine?.resetBeatState) window.AudioEngine.resetBeatState();
+        if (window.CanvasRenderer?.resetEffectsState) window.CanvasRenderer.resetEffectsState();
+        if (window.CanvasRenderer?.resetPRNG) window.CanvasRenderer.resetPRNG();
+
+        let lastYieldTime = performance.now();
 
         // Render each frame
         for (let i = 0; i < totalFrames; i++) {
@@ -155,20 +161,22 @@ const Encoder = (() => {
           }
 
           // Create VideoFrame from canvas
-          const frame = new VideoFrame(canvas, {
-            timestamp: timestampUs,
-            duration: Math.round(frameDurationUs),
-          });
+          const frame = new VideoFrame(canvas, { timestamp: timestampUs, duration: Math.round(frameDurationUs) });
 
           const isKey = (i % (fps * 2) === 0);
           encoder.encode(frame, { keyFrame: isKey });
           frame.close(); // PENTING: tutup frame segera agar memori dibebaskan
           frameCount++;
 
-          // OPTIMASI BACKPRESSURE: threshold 10 (bukan 30) agar encoder tidak jauh tertinggal
-          // dan memori tidak terakumulasi terlalu banyak sebelum di-flush
-          while (encoder.encodeQueueSize >= 10) {
+          while (encoder.encodeQueueSize >= 60) {
             await yieldToMain();
+            lastYieldTime = performance.now();
+          }
+
+          // TURBO RENDER: Beri waktu UI untuk bernapas hanya jika lebih dari 200ms terlewati (5fps limit untuk UI saat render)
+          if (performance.now() - lastYieldTime > 200) {
+            await yieldToMain();
+            lastYieldTime = performance.now();
           }
 
           // OPTIMASI GC: setiap 300 frame, tunggu encoder kosong
@@ -196,9 +204,7 @@ const Encoder = (() => {
               time: t,
             });
           }
-
-          // OPTIMASI YIELD: yield setiap 30 frame (bukan 10) untuk kurangi overhead context switch
-          if (i % 30 === 0) await yieldToMain();
+          // YIELD DIHAPUS
         }
 
         // Kirim progress final
@@ -292,6 +298,10 @@ const Encoder = (() => {
         isEncoding = false;
         SR_Utils.appendLog(`[Encoder] Fatal: ${err.message}`, 'error');
         reject(err);
+      } finally {
+        // PENTING: Tutup resource native untuk menghindari memory leak
+        try { if (encoder && encoder.state !== 'closed') encoder.close(); } catch (e) {}
+        try { if (audioEncoder && audioEncoder.state !== 'closed') audioEncoder.close(); } catch (e) {}
       }
     });
   }

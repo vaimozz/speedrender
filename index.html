@@ -85,6 +85,14 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
           Efek
         </button>
+        <button class="tab-btn" data-tab="filter">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+          Filter
+        </button>
+        <button class="tab-btn" data-tab="playlist">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><line x1="9" y1="9" x2="21" y2="9"/><line x1="9" y1="13" x2="21" y2="13"/></svg>
+          Playlist
+        </button>
       </div>
 
       <!-- TAB: MEDIA -->
@@ -189,6 +197,17 @@
           <hr style="border-color: #374151; margin: 20px 0; border-style: solid; border-width: 1px 0 0 0;">
           <h3>✨ Mastering Audio Profesional</h3>
           <div class="control-group">
+            <label>Template Audio FX</label>
+            <select id="audio-preset" class="form-select">
+              <option value="default">Default (Asli)</option>
+              <option value="bass_boosted">Bass Boosted</option>
+              <option value="lofi">Lofi Vibes (Warm & Reverb)</option>
+              <option value="podcast">Podcast / Vocal</option>
+              <option value="concert">Concert Hall</option>
+              <option value="8d">8D Audio (Auto Pan)</option>
+            </select>
+          </div>
+          <div class="control-group">
             <label>Equalizer (Bass)</label>
             <div class="slider-wrap">
               <input id="audio-eq-bass" type="range" min="-15" max="15" value="0" />
@@ -215,6 +234,13 @@
               <span class="toggle"></span>
               Kompresor (Ratakan Suara)
             </label>
+          </div>
+          <div class="control-group">
+            <label>Pan (Kiri - Kanan)</label>
+            <div class="slider-wrap">
+              <input id="audio-pan" type="range" min="-100" max="100" value="0" />
+              <span id="audio-pan-val">0</span>
+            </div>
           </div>
         </div>
       </div>
@@ -337,13 +363,18 @@
           </div>
 
           <div class="control-group mt-15">
-            <label>Mode / Transformasi Lirik</label>
-            <select id="sub-transform-mode" style="width: 100%; padding: 6px; border-radius: 4px; background: #1F2937; color: white; border: 1px solid #4B5563;">
-              <option value="normal">Normal</option>
-              <option value="tilt-left">Miring Kiri (Perspective)</option>
-              <option value="tilt-right">Miring Kanan (Perspective)</option>
-              <option value="scroll-up">Multi-baris (Berjalan Naik)</option>
-            </select>
+            <label>Animasi Teks</label>
+            <div class="anim-grid" id="sub-animation-grid">
+              <button class="pill-anim active" data-anim="normal">Tanpa animasi</button>
+              <button class="pill-anim" data-anim="fade">Muncul/menghilang</button>
+              <button class="pill-anim" data-anim="slide-up">Geser ke atas</button>
+              <button class="pill-anim" data-anim="slide-down">Geser ke bawah</button>
+              <button class="pill-anim" data-anim="pop">Pop membesar</button>
+              <button class="pill-anim" data-anim="typewriter">Mesin ketik</button>
+              <button class="pill-anim" data-anim="pulse">Bersinar berdenyut</button>
+              <button class="pill-anim" data-anim="bounce">Memantul</button>
+              <button class="pill-anim" data-anim="scroll-up">Scroll lirik (per baris)</button>
+            </div>
           </div>
 
           <div class="control-group mt-15">
@@ -352,6 +383,14 @@
               <span id="sub-rotation-val">0°</span>
             </label>
             <input type="range" id="sub-rotation" min="0" max="360" value="0" />
+          </div>
+
+          <div class="control-group mt-15">
+            <label style="display:flex;justify-content:space-between">
+              <span>Miring 3D (Skew X)</span>
+              <span id="sub-skew-x-val">0°</span>
+            </label>
+            <input type="range" id="sub-skew-x" min="-60" max="60" value="0" />
           </div>
 
           <div class="control-group mt-15">
@@ -368,6 +407,21 @@
               <button class="pill" data-align="left">← Kiri</button>
               <button class="pill active" data-align="center">↔ Tengah</button>
               <button class="pill" data-align="right">→ Kanan</button>
+            </div>
+          </div>
+          <div class="control-group mt-15">
+            <label>Gaya Huruf</label>
+            <div style="display:flex; gap:16px;">
+              <label class="toggle-label" style="margin-bottom:0;">
+                <input id="sub-bold" type="checkbox" checked />
+                <span class="toggle"></span>
+                Tebal (Bold)
+              </label>
+              <label class="toggle-label" style="margin-bottom:0;">
+                <input id="sub-italic" type="checkbox" />
+                <span class="toggle"></span>
+                Miring (Italic)
+              </label>
             </div>
           </div>
           
@@ -504,6 +558,36 @@
                 </div>
                 <span>Steps</span>
               </div>
+              <div class="spectrum-style-card" data-style="galaxy-dust">
+                <div class="spc-icon galaxy-dust-icon">
+                  <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="1" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="28" cy="18" r="1.5" fill="currentColor"/><circle cx="10" cy="25" r="1" fill="currentColor"/><circle cx="25" cy="30" r="2.5" fill="currentColor"/></svg>
+                </div>
+                <span>Galaxy Dust</span>
+              </div>
+              <div class="spectrum-style-card" data-style="fireworks">
+                <div class="spc-icon fireworks-icon">
+                  <svg viewBox="0 0 40 40"><line x1="20" y1="20" x2="20" y2="8" stroke="currentColor" stroke-width="1.5"/><line x1="20" y1="20" x2="10" y2="12" stroke="currentColor" stroke-width="1.5"/><line x1="20" y1="20" x2="30" y2="12" stroke="currentColor" stroke-width="1.5"/><line x1="20" y1="20" x2="8" y2="24" stroke="currentColor" stroke-width="1.5"/><line x1="20" y1="20" x2="32" y2="24" stroke="currentColor" stroke-width="1.5"/></svg>
+                </div>
+                <span>Fireworks</span>
+              </div>
+              <div class="spectrum-style-card" data-style="comet-storm">
+                <div class="spc-icon comet-storm-icon">
+                  <svg viewBox="0 0 40 40"><line x1="30" y1="10" x2="15" y2="25" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="25" r="2" fill="currentColor"/><line x1="20" y1="5" x2="5" y2="20" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="5" cy="20" r="1.5" fill="currentColor"/></svg>
+                </div>
+                <span>Comet Storm</span>
+              </div>
+              <div class="spectrum-style-card" data-style="waterdrop">
+                <div class="spc-icon waterdrop-icon">
+                  <svg viewBox="0 0 40 40"><path d="M20 10 Q25 20 25 25 A5 5 0 0 1 15 25 Q15 20 20 10" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="20" cy="25" r="10" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="2 2"/></svg>
+                </div>
+                <span>Waterdrop</span>
+              </div>
+              <div class="spectrum-style-card" data-style="bubbles">
+                <div class="spc-icon bubbles-icon">
+                  <svg viewBox="0 0 40 40"><circle cx="20" cy="25" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="28" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="30" cy="30" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+                </div>
+                <span>Bubbles</span>
+              </div>
             </div>
             <!-- Hidden select for JS compatibility -->
             <select id="spectrum-style" style="display:none">
@@ -523,6 +607,11 @@
               <option value="star">Star</option>
               <option value="double-dash">Dual Dash</option>
               <option value="steps">Steps</option>
+              <option value="galaxy-dust">Galaxy Dust</option>
+              <option value="fireworks">Fireworks</option>
+              <option value="comet-storm">Comet Storm</option>
+              <option value="waterdrop">Waterdrop</option>
+              <option value="bubbles">Bubbles</option>
             </select>
             <div class="control-group" style="margin-top:10px">
               <label>Warna Gradasi Spektrum</label>
@@ -571,6 +660,50 @@
             </div>
           </div>
         </div>
+
+        <!-- CIRCULAR PROGRESS RING -->
+        <div class="panel-section">
+          <div class="efek-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 10 10"/></svg>
+            <h3>⭕ Cincin Progres</h3>
+          </div>
+          <div class="control-group">
+            <label class="toggle-label">
+              <input id="toggle-progress-ring" type="checkbox" />
+              <span class="toggle"></span>
+              Tampilkan Cincin Progres
+            </label>
+          </div>
+          <div id="progress-ring-opts" style="display:none">
+            <div class="control-group mt-10">
+              <label>Radius (Ukuran)</label>
+              <div class="slider-wrap">
+                <input id="ring-radius" type="range" min="10" max="500" value="150" />
+                <span id="ring-radius-val">150px</span>
+              </div>
+            </div>
+            <div class="control-group">
+              <label>Ketebalan Garis</label>
+              <div class="slider-wrap">
+                <input id="ring-thickness" type="range" min="1" max="30" value="6" />
+                <span id="ring-thickness-val">6px</span>
+              </div>
+            </div>
+            <div class="control-group">
+              <label>Warna Cincin</label>
+              <div style="display:flex; gap:10px;">
+                <input id="ring-color" type="color" value="#10B981" style="flex:1" />
+              </div>
+            </div>
+            <div class="control-group">
+              <label>Posisi Vertikal (Y)</label>
+              <div class="slider-wrap">
+                <input id="ring-pos-y" type="range" min="0" max="100" value="50" />
+                <span id="ring-pos-y-val">50%</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- TAB: EFEK -->
@@ -600,7 +733,7 @@
         <div class="panel-section">
           <div class="efek-section-title">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-            <h3>🎆 Efek Beat Background</h3>
+            <h3>🎆 Efek Animasi Beat (Aktif Saat Bass)</h3>
           </div>
           <div class="control-group">
             <label class="toggle-label">
@@ -612,53 +745,24 @@
           <div id="beat-bg-opts" style="display:none">
             <div class="beat-effect-grid">
               <div class="beat-effect-card active" data-effect="zoom">
-                <span class="beat-icon">🔍</span>
+                <span class="beat-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span>
                 <span>Zoom</span>
               </div>
               <div class="beat-effect-card" data-effect="shake">
-                <span class="beat-icon">〰️</span>
+                <span class="beat-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg></span>
                 <span>Shake</span>
               </div>
               <div class="beat-effect-card" data-effect="flash">
-                <span class="beat-icon">⚡</span>
+                <span class="beat-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg></span>
                 <span>Flash</span>
               </div>
               <div class="beat-effect-card" data-effect="color">
-                <span class="beat-icon">🌈</span>
+                <span class="beat-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path></svg></span>
                 <span>Color</span>
               </div>
-              <div class="beat-effect-card" data-effect="blur">
-                <span class="beat-icon">💫</span>
-                <span>Blur</span>
-              </div>
-              <div class="beat-effect-card" data-effect="vignette">
-                <span class="beat-icon">🔮</span>
-                <span>Vignette</span>
-              </div>
-              <div class="beat-effect-card" data-effect="invert">
-                <span class="beat-icon">☯️</span>
-                <span>Invert</span>
-              </div>
-              <div class="beat-effect-card" data-effect="chromatic">
-                <span class="beat-icon">💥</span>
-                <span>RGB Split</span>
-              </div>
-              <div class="beat-effect-card" data-effect="old-film">
-                <span class="beat-icon">🎞️</span>
-                <span>Old Film</span>
-              </div>
-              <div class="beat-effect-card" data-effect="grayscale">
-                <span class="beat-icon">🌑</span>
-                <span>Grayscale</span>
-              </div>
               <div class="beat-effect-card" data-effect="glow-burst">
-                <span class="icon">✨</span><span class="label">Burst</span>
-              </div>
-              <div class="beat-effect-card" data-effect="rain">
-                <span class="icon">🌧️</span><span class="label">Hujan</span>
-              </div>
-              <div class="beat-effect-card" data-effect="smoke">
-                <span class="icon">💨</span><span class="label">Asap</span>
+                <span class="beat-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg></span>
+                <span>Burst</span>
               </div>
             </div>
             <!-- Hidden select for JS compatibility -->
@@ -667,15 +771,7 @@
               <option value="shake">Shake</option>
               <option value="flash">Flash</option>
               <option value="color">Color Shift</option>
-              <option value="blur">Blur Pulse</option>
-              <option value="vignette">Vignette</option>
-              <option value="invert">Invert</option>
-              <option value="chromatic">RGB Split</option>
-              <option value="old-film">Old Film</option>
-              <option value="grayscale">Grayscale</option>
               <option value="glow-burst">Glow Burst</option>
-              <option value="rain">Hujan</option>
-              <option value="smoke">Asap</option>
             </select>
             <div class="control-group" style="margin-top:10px">
               <label>Intensitas Efek</label>
@@ -703,12 +799,32 @@
           <div id="particle-opts" style="display:none">
             <div class="control-group">
               <label>Jenis Partikel</label>
-              <select id="particle-type">
-                <option value="star">⭐ Bintang</option>
-                <option value="circle">⚪ Lingkaran</option>
-                <option value="snow">❄️ Salju</option>
-                <option value="confetti">🎊 Konfeti</option>
-                <option value="fire">🔥 Api</option>
+              <select id="particle-type" style="width: 100%; padding: 6px; border-radius: 4px; background: #1F2937; color: white; border: 1px solid #4B5563;">
+                <optgroup label="Ledakan & Semburan">
+                  <option value="radial_explosion">Ledakan radial</option>
+                  <option value="fireworks">Kembang api</option>
+                  <option value="fountain">Air mancur (ke atas)</option>
+                </optgroup>
+                <optgroup label="Bentuk Berekor (Trail)">
+                  <option value="triangle_dash">Segitiga melesat (ekor)</option>
+                  <option value="chevron_dash">Panah chevron (ekor)</option>
+                  <option value="comet">Komet (ekor panjang)</option>
+                  <option value="heart">Hati / love (ekor)</option>
+                  <option value="leaf">Daun (ekor)</option>
+                  <option value="star_tail">Bintang (ekor)</option>
+                  <option value="diamond_tail">Wajik / diamond (ekor)</option>
+                  <option value="ring_tail">Cincin (ekor)</option>
+                </optgroup>
+                <optgroup label="Melayang & Alam">
+                  <option value="floating_embers">Bara melayang</option>
+                  <option value="twinkle">Kelap-kelip</option>
+                  <option value="leaf_fall">Daun melayang (penuh layar)</option>
+                  <option value="star_float">Bintang melayang (penuh layar)</option>
+                </optgroup>
+                <optgroup label="Efek 3D">
+                  <option value="snow_3d">Salju 3D (maju ke kamera)</option>
+                  <option value="starfield_warp">Starfield warp (3D)</option>
+                </optgroup>
               </select>
             </div>
             <div class="control-group">
@@ -734,6 +850,183 @@
 
       </div>
 
+
+      <!-- TAB: PLAYLIST -->
+      <!-- TAB: FILTER -->
+      <div class="tab-content" id="tab-filter">
+        <!-- COLOR -->
+        <div class="panel-section">
+          <h3>🎨 Color</h3>
+          <p class="box-hint mb-10">Color grading and atmosphere.</p>
+          <div class="control-group">
+            <label>Brightness</label>
+            <div class="slider-wrap">
+              <input id="filter-brightness" type="range" min="-100" max="100" value="0" />
+              <span id="filter-brightness-val">0</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Contrast</label>
+            <div class="slider-wrap">
+              <input id="filter-contrast" type="range" min="0" max="200" value="100" />
+              <span id="filter-contrast-val">1</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Saturation</label>
+            <div class="slider-wrap">
+              <input id="filter-saturation" type="range" min="0" max="200" value="100" />
+              <span id="filter-saturation-val">1</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Warmth</label>
+            <div class="slider-wrap">
+              <input id="filter-warmth" type="range" min="-100" max="100" value="0" />
+              <span id="filter-warmth-val">0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ATMOSPHERE -->
+        <div class="panel-section">
+          <h3>☁️ Atmosphere</h3>
+          <div class="control-group">
+            <label>Vignette</label>
+            <div class="slider-wrap">
+              <input id="filter-vignette" type="range" min="0" max="100" value="0" />
+              <span id="filter-vignette-val">0</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Blur</label>
+            <div class="slider-wrap">
+              <input id="filter-blur" type="range" min="0" max="50" value="0" />
+              <span id="filter-blur-val">0</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Glow / Bloom</label>
+            <div class="slider-wrap">
+              <input id="filter-glow" type="range" min="0" max="100" value="0" />
+              <span id="filter-glow-val">0</span>
+            </div>
+          </div>
+          <div class="control-group">
+            <label>Film grain</label>
+            <div class="slider-wrap">
+              <input id="filter-grain" type="range" min="0" max="100" value="0" />
+              <span id="filter-grain-val">0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-content" id="tab-playlist">
+        <!-- PLAYLIST VISUAL -->
+        <div class="panel-section">
+          <h3>🎵 Playlist Visual</h3>
+          <p class="box-hint mb-10">Menampilkan daftar lagu (audio) di layar. Lagu yang sedang diputar akan disorot.</p>
+          <div class="control-group">
+            <label class="toggle-label">
+              <input id="playlist-active" type="checkbox" />
+              <span class="toggle"></span>
+              Tampilkan Visual Playlist
+            </label>
+          </div>
+          <div id="playlist-settings" style="display:none">
+            <div class="control-group">
+              <label>Posisi (X, Y)</label>
+              <div style="display:flex; gap:8px;">
+                <input type="number" id="playlist-pos-x" value="50" min="0" max="2000" style="flex:1; padding:6px; background:#1F2937; border:1px solid #4B5563; color:white; border-radius:4px;" title="Posisi X" />
+                <input type="number" id="playlist-pos-y" value="50" min="0" max="2000" style="flex:1; padding:6px; background:#1F2937; border:1px solid #4B5563; color:white; border-radius:4px;" title="Posisi Y" />
+              </div>
+            </div>
+            <div class="control-group">
+              <label>Ukuran Font</label>
+              <div class="slider-wrap"><input id="playlist-font-size" type="range" min="16" max="120" value="32"/><span id="playlist-font-size-val">32px</span></div>
+            </div>
+            <div class="control-group">
+              <label>Warna Teks & Highlight</label>
+              <div style="display:flex; gap:8px;">
+                <input type="color" id="playlist-color" value="#FFFFFF" style="flex:1" title="Warna Normal" />
+                <input type="color" id="playlist-hl-color" value="#7C3AED" style="flex:1" title="Warna Aktif (Sorotan)" />
+              </div>
+            </div>
+            
+            <div class="control-group mt-15">
+              <label>Font Playlist</label>
+              <select id="playlist-font" style="width: 100%; padding: 6px; border-radius: 4px; background: #1F2937; color: white; border: 1px solid #4B5563; font-family: Inter;">
+                <option value="Inter" style="font-family: Inter;">Inter (Standar / Modern)</option>
+                <option value="Anton" style="font-family: Anton;">Anton (Tebal / Impact)</option>
+                <option value="Oswald" style="font-family: Oswald;">Oswald (Tinggi / Condensed)</option>
+                <option value="Bangers" style="font-family: Bangers;">Bangers (Komik / Seru)</option>
+                <option value="Pacifico" style="font-family: Pacifico;">Pacifico (Tegak Bersambung)</option>
+                <option value="Montserrat" style="font-family: Montserrat;">Montserrat (Premium Sans)</option>
+              </select>
+            </div>
+
+            <div class="control-group mt-15">
+              <label>Gaya Tampilan & Alignment</label>
+              <div style="display:flex; gap:8px;">
+                <select id="playlist-style" style="flex:1; padding: 6px; border-radius: 4px; background: #1F2937; color: white; border: 1px solid #4B5563;">
+                  <option value="album">Semua Lagu (Album)</option>
+                  <option value="track">Hanya Lagu Aktif (Track)</option>
+                </select>
+                <select id="playlist-align" style="flex:1; padding: 6px; border-radius: 4px; background: #1F2937; color: white; border: 1px solid #4B5563;">
+                  <option value="left">Kiri</option>
+                  <option value="center">Tengah</option>
+                  <option value="right">Kanan</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="control-group mt-15">
+              <label>Efek Tambahan</label>
+              <div style="display:flex; gap:16px; align-items:center;">
+                <label class="toggle-label" style="margin-bottom:0;">
+                  <input id="playlist-blink" type="checkbox" />
+                  <span class="toggle"></span>
+                  Blink (Berkedip)
+                </label>
+                <label class="toggle-label" style="margin-bottom:0;">
+                  <input id="playlist-progress" type="checkbox" />
+                  <span class="toggle"></span>
+                  Garis Progres
+                </label>
+              </div>
+            </div>
+            <div class="control-group mt-15">
+              <label>Ikon aktif</label>
+              <select id="playlist-icon" style="width: 100%; padding: 6px; border-radius: 4px; background: #1F2937; color: white; border: 1px solid #4B5563;">
+                <option value="▶">Play ▶</option>
+                <option value="•">Dot •</option>
+                <option value="| |">Pause | |</option>
+                <option value="💿">CD / Piringan 💿</option>
+                <option value="📀">Vinyl 📀</option>
+                <option value="⭕">Ring ⭕</option>
+                <option value="🔘">Play bulat 🔘</option>
+                <option value="★">Bintang ★</option>
+                <option value="✦">Kilau ✦</option>
+                <option value="◈">Berlian ◈</option>
+                <option value="■">Kotak ■</option>
+                <option value="⬡">Hexagon ⬡</option>
+                <option value="♥">Hati ♥</option>
+                <option value="🎵">Not balok 🎵</option>
+                <option value="⚡">Petir ⚡</option>
+                <option value="📊">Equalizer 📊</option>
+                <option value="⏩">Maju ⏩</option>
+                <option value="➕">Plus ➕</option>
+                <option value="→">Panah →</option>
+                <option value="🔥">Api 🔥</option>
+                <option value="›">Chevron ›</option>
+                <option value="🔊">Speaker 🔊</option>
+                <option value="🎧">Headphone 🎧</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <!-- TAB: OVERLAY -->
       <div class="tab-content" id="tab-overlay">
@@ -861,10 +1154,15 @@
             <label>Pilih Filter Background</label>
             <select id="cg-filter">
               <option value="none">Tidak Ada (Normal)</option>
-              <option value="glitch">Glitch Effect</option>
+              <option value="old-film">Old Film / Film Tua</option>
               <option value="vhs">VHS Retro</option>
+              <option value="glitch">Glitch Effect</option>
               <option value="rgb-split">RGB Split</option>
+              <option value="grayscale">Grayscale / Hitam Putih</option>
+              <option value="invert">Invert Colors</option>
               <option value="blur">Dynamic Blur</option>
+              <option value="rain">Hujan (Rain)</option>
+              <option value="smoke">Asap (Smoke)</option>
             </select>
           </div>
         </div>
@@ -884,6 +1182,7 @@
           <div class="preview-btns">
             <button id="prev-skip-back" title="Mundur 5 detik">⏮</button>
             <button id="prev-play-pause" title="Putar/Jeda">▶</button>
+            <button id="prev-stop" title="Berhenti">⏹</button>
             <button id="prev-skip-fwd" title="Maju 5 detik">⏭</button>
           </div>
           <div class="preview-right">

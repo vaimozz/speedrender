@@ -119,15 +119,21 @@ const RenderQueue = (() => {
     };
 
     try {
+      const renderStartTime = performance.now();
       const blob = await Encoder.encodeJob(job.config, onProgress);
+      const renderEndTime = performance.now();
+      const elapsedSec = (renderEndTime - renderStartTime) / 1000;
+      
       job.status = 'done';
       job.progress = 100;
       job.blob = blob;
       renderQueueUI();
       updateStatPanel('Selesai ✅', 100, '—', '0:00', `${Math.round(job.config.duration * job.config.fps)} / ${Math.round(job.config.duration * job.config.fps)}`, job.config.format.toUpperCase());
 
+      let fileSizeStr = 'Tersimpan ke Disk';
       if (blob) {
-        SR_Utils.appendLog(`[Job] "${job.name}" selesai! Ukuran: ${SR_Utils.formatBytes(blob.size)}`, 'success');
+        fileSizeStr = SR_Utils.formatBytes(blob.size);
+        SR_Utils.appendLog(`[Job] "${job.name}" selesai! Ukuran: ${fileSizeStr}`, 'success');
         // Auto download if not streamed
         downloadBlob(blob, `${job.config.filename}.${job.config.format}`);
       } else {
@@ -135,6 +141,15 @@ const RenderQueue = (() => {
       }
       
       SR_Utils.showToast(`"${job.name}" selesai dirender!`, 'success');
+      
+      // Tampilkan keterangan selesai
+      const successMsg = `Render Selesai!\n\n` +
+                         `Lama Waktu Render: ${SR_Utils.formatTime(elapsedSec)}\n` +
+                         `Lama Waktu Video: ${SR_Utils.formatTime(job.config.duration)}\n` +
+                         `Format Video: ${job.config.format.toUpperCase()}\n` +
+                         `Resolusi: ${job.config.resolution}\n` +
+                         `Ukuran: ${fileSizeStr}`;
+      alert(successMsg);
 
     } catch(err) {
       job.status = 'error';

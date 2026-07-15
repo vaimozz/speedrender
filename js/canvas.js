@@ -2172,6 +2172,7 @@ const CanvasRenderer = (() => {
 
     // 2. Base Y (kalkulasi offset otomatis di draw)
     // Jika scrolling, base Y ditaruh di tengah layar (H/2), jika normal ditaruh di H - fontSize
+    const isScrolling = transformMode === 'scroll-up';
     let baseY = isScrolling ? (H / 2) : (H - fontSize);
 
     // 3. Setup Transformasi Origin dengan Offset Bebas

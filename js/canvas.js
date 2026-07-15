@@ -214,13 +214,13 @@ const CanvasRenderer = (() => {
     if (alignVal === 'right') baseX = canvas.width - padX;
 
     let baseY = canvas.height - fontSize;
-    if (sub.posY === 'top') baseY = fontSize * 2;
-    if (sub.posY === 'middle') baseY = canvas.height / 2;
-    
-    if (sub.posY === 'custom') {
-       if (sub.customX !== undefined) baseX = sub.customX * canvas.width;
-       if (sub.customY !== undefined) baseY = sub.customY * canvas.height;
+    const isScrolling = sub.transformMode === 'scroll-up';
+    if (isScrolling) {
+       baseY = canvas.height / 2;
     }
+
+    baseX += (sub.offsetX || 0);
+    baseY += (sub.offsetY || 0);
 
     ctx.save();
     const fontName = sub.font || 'Inter';
@@ -391,22 +391,14 @@ const CanvasRenderer = (() => {
         else { isResizingSpectrum = true; resizeHandle = hit.action; }
       } 
       else if (hit.target === 'subtitle') {
-        const subRect = getSubtitlePixelRect();
-        initialSubtitleX = subRect.baseX / canvas.width;
-        initialSubtitleY = subRect.baseY / canvas.height;
+        initialSubtitleOffsetX = currentSubtitle?.offsetX || 0;
+        initialSubtitleOffsetY = currentSubtitle?.offsetY || 0;
         initialSubtitleSize = currentSubtitle?.size || 36;
         
         if (hit.action === 'move') {
           isDraggingSubtitle = true;
           if (window.SubtitleEngine) {
-            window.SubtitleEngine.updateStyle({ 
-              posY: 'custom', 
-              position: 'custom',
-              customX: initialSubtitleX,
-              customY: initialSubtitleY
-            });
-            const posSelect = document.getElementById('sub-position');
-            if (posSelect) posSelect.value = 'custom';
+            // Force redraw start
           }
         } else if (hit.action === 'rotate') {
           isResizingSubtitle = true;
@@ -414,14 +406,6 @@ const CanvasRenderer = (() => {
         } else {
           isResizingSubtitle = true;
           resizeHandle = hit.action;
-          if (window.SubtitleEngine) {
-            window.SubtitleEngine.updateStyle({ 
-              posY: 'custom', 
-              position: 'custom',
-              customX: initialSubtitleX,
-              customY: initialSubtitleY
-            });
-          }
         }
       }
       else if (hit.target === 'overlay') {
@@ -491,24 +475,34 @@ const CanvasRenderer = (() => {
       if (spectrumRect.h < 0.05) { spectrumRect.y -= (0.05 - spectrumRect.h); spectrumRect.h = 0.05; }
     } else if (isDraggingSubtitle) {
       if (window.SubtitleEngine) {
+        const newOffsetX = Math.round(initialSubtitleOffsetX + dx * canvas.width);
+        const newOffsetY = Math.round(initialSubtitleOffsetY + dy * canvas.height);
         window.SubtitleEngine.updateStyle({ 
-          customX: Math.max(0, Math.min(1, initialSubtitleX + dx)), 
-          customY: Math.max(0, Math.min(1, initialSubtitleY + dy))
+          offsetX: newOffsetX, 
+          offsetY: newOffsetY
         });
+        
+        const sliderX = document.getElementById('sub-offset-x');
+        const sliderY = document.getElementById('sub-offset-y');
+        if (sliderX) { sliderX.value = newOffsetX; document.getElementById('sub-offset-x-val').textContent = newOffsetX; }
+        if (sliderY) { sliderY.value = newOffsetY; document.getElementById('sub-offset-y-val').textContent = newOffsetY; }
       }
     } else if (isResizingSubtitle) {
       if (resizeHandle === 'rotate') {
-        const cx = initialSubtitleX * canvas.width;
-        const cy = initialSubtitleY * canvas.height;
-        const rot = Math.atan2(pos.y - cy, pos.x - cx) * 180 / Math.PI + 90;
-        if (window.SubtitleEngine) {
-           window.SubtitleEngine.updateStyle({ rotation: Math.round(rot) });
-           const rotSlider = document.getElementById('sub-rotation');
-           if (rotSlider) {
-             rotSlider.value = Math.round(rot);
-             const rotVal = document.getElementById('sub-rotation-val');
-             if (rotVal) rotVal.textContent = Math.round(rot) + '°';
-           }
+        const subRect = getSubtitlePixelRect();
+        if (subRect) {
+          const cx = subRect.baseX;
+          const cy = subRect.baseY;
+          const rot = Math.atan2(pos.y - cy, pos.x - cx) * 180 / Math.PI + 90;
+          if (window.SubtitleEngine) {
+             window.SubtitleEngine.updateStyle({ rotation: Math.round(rot) });
+             const rotSlider = document.getElementById('sub-rotation');
+             if (rotSlider) {
+               rotSlider.value = Math.round(rot);
+               const rotVal = document.getElementById('sub-rotation-val');
+               if (rotVal) rotVal.textContent = Math.round(rot) + '°';
+             }
+          }
         }
       } else {
         let sizeDelta = 0;
@@ -2150,7 +2144,7 @@ const CanvasRenderer = (() => {
     
     if (currentSubsList.length === 0) return;
     
-    const { style, size, color, strokeColor, transformMode, posY, align, currentTime } = subPayload;
+    const { style, size, color, strokeColor, transformMode, align, currentTime, offsetX, offsetY } = subPayload;
     const fontSize = size || 36;
     
     // Cari index lirik yang sedang aktif (atau baru saja selesai)
@@ -2176,20 +2170,12 @@ const CanvasRenderer = (() => {
     if (alignVal === 'left') baseX = padX;
     if (alignVal === 'right') baseX = W - padX;
 
-    // 2. Base Y berdasarkan posY (Titik tumpu / Pivot Y)
-    let baseY = H - fontSize; // default bottom
-    if (posY === 'top') baseY = fontSize * 2;
-    if (posY === 'middle') baseY = H / 2;
+    // 2. Base Y (kalkulasi offset otomatis di draw)
+    // Jika scrolling, base Y ditaruh di tengah layar (H/2), jika normal ditaruh di H - fontSize
+    let baseY = isScrolling ? (H / 2) : (H - fontSize);
 
-    if (posY === 'custom') {
-       if (subPayload.customX !== undefined) baseX = subPayload.customX * W;
-       if (subPayload.customY !== undefined) baseY = subPayload.customY * H;
-    }
-
-    const isScrolling = transformMode === 'scroll-up';
-
-    // 3. Setup Transformasi Origin
-    ctx.translate(baseX, baseY);
+    // 3. Setup Transformasi Origin dengan Offset Bebas
+    ctx.translate(baseX + (offsetX || 0), baseY + (offsetY || 0));
     if (subPayload.rotation) {
       ctx.rotate((subPayload.rotation * Math.PI) / 180);
     }
@@ -2296,7 +2282,12 @@ const CanvasRenderer = (() => {
           const depth = Math.max(3, Math.floor(fontSize * 0.12));
           const sColor = strokeColor || '#000000';
           ctx.fillStyle = sColor;
-          for (let d = depth; d > 0; d--) {
+          ctx.shadowBlur = 0; 
+          ctx.shadowColor = 'transparent';
+          ctx.shadowOffsetX = 0;
+          ctx.shadowOffsetY = 0;
+          // Optimasi: step by 2 untuk mengurangi draw calls drastis
+          for (let d = depth; d > 0; d -= 2) {
             ctx.fillText(textStr, drawX - d, drawY + d);
           }
           ctx.strokeStyle = sColor;
@@ -2326,7 +2317,8 @@ const CanvasRenderer = (() => {
             ctx.restore();
           }
         } else {
-          ctx.fillStyle = 'rgba(200,200,200,0.6)';
+          // BUG FIX: Draw front face using baseColor when not active (e.g. karaoke off)
+          ctx.fillStyle = baseColor;
           ctx.fillText(textStr, drawX, drawY);
         }
         

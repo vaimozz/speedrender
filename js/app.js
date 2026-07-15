@@ -89,6 +89,16 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  document.querySelectorAll('.right-tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.rtab;
+      document.querySelectorAll('.right-tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.right-tab-content').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(`rtab-${tab}`)?.classList.add('active');
+    });
+  });
+
   // ── MEDIA IMPORT ─────────────────────────────────────────────
   setupDropZone('drop-zone-media', 'input-media', handleMediaFiles);
   document.getElementById('input-media').addEventListener('change', e => handleMediaFiles(e.target.files));
@@ -824,8 +834,8 @@ document.addEventListener('DOMContentLoaded', () => {
       boxStyle: document.getElementById('sub-box-style')?.value || 'shadow',
       transformMode: document.querySelector('#sub-animation-grid .pill-anim.active')?.dataset.anim || 'normal',
       align: document.querySelector('.pill-group [data-align].active')?.dataset.align || 'center',
-      // BUG-011 FIX: dataset.pos_y tidak valid — JS dataset mengonversi data-pos-y ke posY (camelCase)
-      posY: document.querySelector('.pill-group [data-pos-y].active')?.dataset.posY || 'bottom',
+      offsetX: parseInt(document.getElementById('sub-offset-x')?.value || 0),
+      offsetY: parseInt(document.getElementById('sub-offset-y')?.value || 0),
       rotation: parseInt(document.getElementById('sub-rotation')?.value || 0),
       skewX: parseInt(document.getElementById('sub-skew-x')?.value || 0),
       highlightMode: document.querySelector('input[name="highlight-mode"]:checked')?.value || 'word',
@@ -836,13 +846,25 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Attach event listeners to all style inputs
-  ['sub-font', 'text-color', 'highlight-color', 'stroke-color', 'sub-box-style', 'sub-rotation'].forEach(id => {
+  ['sub-font', 'text-color', 'highlight-color', 'stroke-color', 'sub-box-style', 'sub-rotation', 'sub-skew-x', 'sub-offset-x', 'sub-offset-y'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
       el.addEventListener('input', (e) => {
         if (id === 'sub-rotation') {
           const valEl = document.getElementById('sub-rotation-val');
           if (valEl) valEl.textContent = e.target.value + '°';
+        }
+        if (id === 'sub-skew-x') {
+          const valEl = document.getElementById('sub-skew-x-val');
+          if (valEl) valEl.textContent = e.target.value + '°';
+        }
+        if (id === 'sub-offset-x') {
+          const valEl = document.getElementById('sub-offset-x-val');
+          if (valEl) valEl.textContent = e.target.value;
+        }
+        if (id === 'sub-offset-y') {
+          const valEl = document.getElementById('sub-offset-y-val');
+          if (valEl) valEl.textContent = e.target.value;
         }
         syncSubtitleStyle();
       });

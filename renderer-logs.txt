@@ -610,3 +610,94 @@ For more information and help, consult
 https://electronjs.org/docs/tutorial/security.
 This warning will not show up
 once the app is packaged. at node:electron/js2c/sandbox_bundle:2
+[CONSOLE] Uncaught TypeError: Cannot read properties of null (reading 'addEventListener') at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/app.js:998
+[CONSOLE] %cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged. at node:electron/js2c/sandbox_bundle:2
+[CONSOLE] File chooser dialog can only be shown with a user activation. at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/index.html:0
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2816
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2816
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2816
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2816
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2816
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2816
+[CONSOLE] Uncaught TypeError: Cannot read properties of null (reading 'addEventListener') at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/app.js:1010
+[CONSOLE] %cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged. at node:electron/js2c/sandbox_bundle:2
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2811
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2811
+[CONSOLE] Uncaught TypeError: Cannot read properties of null (reading 'addEventListener') at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/app.js:1010
+[CONSOLE] %cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged. at node:electron/js2c/sandbox_bundle:2
+[CONSOLE] Uncaught TypeError: Cannot read properties of null (reading 'addEventListener') at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/app.js:1010
+[CONSOLE] %cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged. at node:electron/js2c/sandbox_bundle:2
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: initialSubtitleOffsetX is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:390
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2804
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2804
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2804
+[CONSOLE] Uncaught TypeError: Cannot read properties of null (reading 'addEventListener') at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/app.js:1010
+[CONSOLE] %cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged. at node:electron/js2c/sandbox_bundle:2
+[CONSOLE] Uncaught ReferenceError: s is not defined at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/canvas.js:2804
+[CONSOLE] Uncaught TypeError: Cannot read properties of null (reading 'addEventListener') at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/app.js:1010
+[CONSOLE] %cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged. at node:electron/js2c/sandbox_bundle:2
+[CONSOLE] Uncaught TypeError: Cannot read properties of null (reading 'addEventListener') at file:///C:/Users/ASUS%20FX506ICB/Desktop/speedrender/js/app.js:1010
+[CONSOLE] %cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged. at node:electron/js2c/sandbox_bundle:2

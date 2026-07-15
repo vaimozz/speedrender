@@ -190,8 +190,8 @@ const SubtitleEngine = (() => {
         transformMode: subStyle.transformMode || 'normal',
         // FIX LIRIK: subStyle pakai 'boxStyle', tapi drawSubtitle expects 'style'
         style:    subStyle.boxStyle || subStyle.style || 'shadow',
-        // FIX LIRIK: subStyle pakai 'position', tapi drawSubtitle expects 'posY'
-        posY:     subStyle.posY || subStyle.position || 'bottom',
+        offsetX:  subStyle.offsetX || 0,
+        offsetY:  subStyle.offsetY || 0,
         customY:  subStyle.customY,
         align:    subStyle.align || 'center',
         isBold:   subStyle.isBold ?? true,
@@ -215,7 +215,8 @@ const SubtitleEngine = (() => {
         strokeColor: subStyle.strokeColor || '#000000',
         transformMode: subStyle.transformMode || 'normal',
         style: subStyle.boxStyle || subStyle.style || 'shadow',
-        posY: subStyle.posY || subStyle.position || 'bottom',
+        offsetX: subStyle.offsetX || 0,
+        offsetY: subStyle.offsetY || 0,
         customX: subStyle.customX,
         customY: subStyle.customY,
         align: subStyle.align || 'center',
@@ -288,17 +289,17 @@ const SubtitleEngine = (() => {
     subStyle.color = document.getElementById('sub-color')?.value || '#FFFFFF';
     subStyle.boxStyle = document.getElementById('sub-box-style')?.value || 'shadow';
     subStyle.transformMode = document.getElementById('sub-transform-mode')?.value || 'normal';
-    subStyle.position = document.getElementById('sub-position')?.value || 'bottom';
+    subStyle.offsetX = parseInt(document.getElementById('sub-offset-x')?.value || 0);
+    subStyle.offsetY = parseInt(document.getElementById('sub-offset-y')?.value || 0);
     subStyle.align = document.querySelector('.pill-group [data-align].active')?.dataset.align || 'center';
     subStyle.karaoke = document.getElementById('sub-karaoke')?.checked || false;
   }
 
   function updateStyle(cfg) {
     if (cfg) Object.assign(subStyle, cfg);
-    // BUG-007 FIX: AudioEngine tidak memiliki property currentTime
-    // Yang benar adalah memanggil fungsi getCurrentTime()
     if (window.CanvasRenderer && window.AudioEngine) {
       updateCurrentSubtitle(window.AudioEngine.getCurrentTime?.() || 0);
+      window.CanvasRenderer.drawFrame?.(); // Memaksa canvas menggambar ulang meskipun sedang pause
     }
   }
 

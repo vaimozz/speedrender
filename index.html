@@ -57,43 +57,69 @@
   </header>
 
   <!-- MAIN WORKSPACE -->
+    <section id="preview-area">
+      <div id="canvas-wrap">
+        <div class="canvas-grid-bg"></div>
+        <canvas id="main-canvas"></canvas>
+        <div id="canvas-overlay-ui">
+          <!-- Drag handles untuk overlay items -->
+        </div>
+      </div>
+      
+      <div id="preview-bottom-bar">
+        <div id="preview-controls">
+          <div id="preview-time">00:00 / 00:00</div>
+          <div class="preview-btns">
+            <button id="prev-skip-back" title="Mundur 5 detik">⏮</button>
+            <button id="prev-play-pause" title="Putar/Jeda">▶</button>
+            <button id="prev-stop" title="Berhenti">⏹</button>
+            <button id="prev-skip-fwd" title="Maju 5 detik">⏭</button>
+          </div>
+          <div class="preview-right">
+            <button id="prev-mute" title="Matikan Suara">🔊</button>
+            <button id="prev-fullscreen" title="Layar Penuh">⛶</button>
+          </div>
+        </div>
+        <div id="canvas-info-bar">
+          <span id="canvas-resolution">1920 × 1080</span>
+          <span id="canvas-fps">30 fps</span>
+          <span id="canvas-duration">Durasi: 0:00</span>
+          <span id="canvas-codec">WebCodecs: Aktif</span>
+        </div>
+      </div>
+    </section>
   <main id="workspace">
     <!-- LEFT PANEL -->
-    <aside id="panel-left">
-      <div class="panel-tabs">
-        <button class="tab-btn active" data-tab="media">
+    <div id="panel-left-wrapper">
+      <div class="sidebar-icons">
+        <button class="tab-btn active" data-tab="media" title="Media">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-          Media
         </button>
-        <button class="tab-btn" data-tab="audio">
+        <button class="tab-btn" data-tab="audio" title="Audio">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-          Audio
         </button>
-        <button class="tab-btn" data-tab="lirik">
+        <button class="tab-btn" data-tab="lirik" title="Lirik">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          Lirik
         </button>
-        <button class="tab-btn" data-tab="overlay">
+        <button class="tab-btn" data-tab="overlay" title="Overlay">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
-          Overlay
         </button>
-        <button class="tab-btn" data-tab="visualizer">
+        <button class="tab-btn" data-tab="visualizer" title="Visualizer">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-          Visualizer
         </button>
-        <button class="tab-btn" data-tab="efek">
+        <button class="tab-btn" data-tab="efek" title="Efek">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-          Efek
         </button>
-        <button class="tab-btn" data-tab="filter">
+        <button class="tab-btn" data-tab="filter" title="Filter">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-          Filter
         </button>
-        <button class="tab-btn" data-tab="playlist">
+        <button class="tab-btn" data-tab="playlist" title="Playlist">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><line x1="9" y1="9" x2="21" y2="9"/><line x1="9" y1="13" x2="21" y2="13"/></svg>
-          Playlist
         </button>
       </div>
+
+      <!-- TAB CONTENTS WRAPPER -->
+      <aside id="panel-left">
 
       <!-- TAB: MEDIA -->
       <div class="tab-content active" id="tab-media">
@@ -426,12 +452,19 @@
           </div>
           
           <div class="control-group mt-15">
-            <label>Letak teks (Posisi Y)</label>
-            <div class="pill-group horizontal">
-              <button class="pill" data-pos-y="top">↑ Atas</button>
-              <button class="pill" data-pos-y="center">⊙ Tengah</button>
-              <button class="pill active" data-pos-y="bottom">↓ Bawah</button>
-            </div>
+            <label style="display:flex;justify-content:space-between">
+              <span>Geser X (Kiri/Kanan)</span>
+              <span id="sub-offset-x-val">0</span>
+            </label>
+            <input type="range" id="sub-offset-x" min="-500" max="500" value="0" />
+          </div>
+          
+          <div class="control-group mt-15">
+            <label style="display:flex;justify-content:space-between">
+              <span>Geser Y (Atas/Bawah)</span>
+              <span id="sub-offset-y-val">0</span>
+            </label>
+            <input type="range" id="sub-offset-y" min="-500" max="500" value="0" />
           </div>
         </div>
 
@@ -1168,41 +1201,51 @@
         </div>
       </div>
 
-    </aside>
+      </div>
+      </aside>
+    </div>
 
     <!-- CENTER: PREVIEW + CANVAS -->
-    <section id="preview-area">
-      <div id="canvas-wrap">
-        <canvas id="main-canvas"></canvas>
-        <div id="canvas-overlay-ui">
-          <!-- Drag handles untuk overlay items -->
-        </div>
-        <div id="preview-controls">
-          <div id="preview-time">00:00 / 00:00</div>
-          <div class="preview-btns">
-            <button id="prev-skip-back" title="Mundur 5 detik">⏮</button>
-            <button id="prev-play-pause" title="Putar/Jeda">▶</button>
-            <button id="prev-stop" title="Berhenti">⏹</button>
-            <button id="prev-skip-fwd" title="Maju 5 detik">⏭</button>
-          </div>
-          <div class="preview-right">
-            <button id="prev-mute" title="Matikan Suara">🔊</button>
-            <button id="prev-fullscreen" title="Layar Penuh">⛶</button>
-          </div>
-        </div>
-      </div>
-      <div id="canvas-info-bar">
-        <span id="canvas-resolution">1920 × 1080</span>
-        <span id="canvas-fps">30 fps</span>
-        <span id="canvas-duration">Durasi: 0:00</span>
-        <span id="canvas-codec">WebCodecs: Aktif</span>
-      </div>
-    </section>
 
     <!-- RIGHT PANEL -->
-    <aside id="panel-right">
-      <div class="panel-section">
-        <h3>⚙️ Pengaturan Proyek</h3>
+  <section id="timeline-section">
+    <div id="timeline-toolbar">
+      <span class="timeline-label">📅 Timeline</span>
+      <div class="timeline-zoom">
+        <button id="tl-zoom-out">−</button>
+        <span id="tl-zoom-val">100%</span>
+        <button id="tl-zoom-in">+</button>
+      </div>
+      <button id="tl-fit" class="btn-small">Sesuaikan</button>
+    </div>
+    <div id="timeline-ruler"></div>
+    <div id="timeline-tracks">
+      <div class="track-labels">
+        <div class="track-label">🎬 Video</div>
+        <div class="track-label">🖼️ Overlay</div>
+        <div class="track-label">🎵 Audio</div>
+        <div class="track-label">📝 Teks</div>
+        <div class="track-label">💬 Subtitle</div>
+      </div>
+      <div class="tracks-content" id="tracks-content">
+        <div class="track" id="track-video"></div>
+        <div class="track" id="track-overlay"></div>
+        <div class="track" id="track-audio"></div>
+        <div class="track" id="track-text"></div>
+        <div class="track" id="track-subtitle"></div>
+        <div id="timeline-playhead"></div>
+      </div>
+    </div>
+  </section>
+    <div id="panel-right-wrapper">
+      <div class="right-tabs">
+        <button class="right-tab-btn active" data-rtab="settings" title="Pengaturan">⚙️ Pengaturan</button>
+        <button class="right-tab-btn" data-rtab="logs" title="Log Render">📋 Log</button>
+      </div>
+      <aside id="panel-right">
+        <div id="rtab-settings" class="right-tab-content active">
+          <div class="panel-section">
+            <h3>⚙️ Pengaturan Proyek</h3>
         <div class="control-group">
           <label>Resolusi Output</label>
           <select id="output-resolution">
@@ -1283,57 +1326,33 @@
           <div class="stat-item"><span>Frame</span><span id="stat-frame">0 / 0</span></div>
           <div class="stat-item"><span>Codec</span><span id="stat-codec">—</span></div>
         </div>
-      </div>
-    </aside>
+        </div>
+        </div>
+
+        <!-- TAB LOG RENDER -->
+        <div id="rtab-logs" class="right-tab-content">
+          <div class="panel-section" style="display:flex; flex-direction:column; height:100%; padding:0;">
+            <div id="render-logs-header">
+              <span style="font-weight:600;">📋 System Logs</span>
+              <div class="logs-actions">
+                <button id="btn-clear-logs" class="btn-small">Bersihkan</button>
+              </div>
+            </div>
+            <div id="render-logs-body" style="flex:1;">
+              <div id="render-logs-output">
+                <span class="log-info">[SpeedRender] v1.0.0 siap. Browser: <span id="browser-info"></span></span><br/>
+                <span class="log-info">[WebCodecs] Memeriksa dukungan browser...</span><br/>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
   </main>
 
   <!-- TIMELINE -->
-  <section id="timeline-section">
-    <div id="timeline-toolbar">
-      <span class="timeline-label">📅 Timeline</span>
-      <div class="timeline-zoom">
-        <button id="tl-zoom-out">−</button>
-        <span id="tl-zoom-val">100%</span>
-        <button id="tl-zoom-in">+</button>
-      </div>
-      <button id="tl-fit" class="btn-small">Sesuaikan</button>
-    </div>
-    <div id="timeline-ruler"></div>
-    <div id="timeline-tracks">
-      <div class="track-labels">
-        <div class="track-label">🎬 Video</div>
-        <div class="track-label">🖼️ Overlay</div>
-        <div class="track-label">🎵 Audio</div>
-        <div class="track-label">📝 Teks</div>
-        <div class="track-label">💬 Subtitle</div>
-      </div>
-      <div class="tracks-content" id="tracks-content">
-        <div class="track" id="track-video"></div>
-        <div class="track" id="track-overlay"></div>
-        <div class="track" id="track-audio"></div>
-        <div class="track" id="track-text"></div>
-        <div class="track" id="track-subtitle"></div>
-        <div id="timeline-playhead"></div>
-      </div>
-    </div>
-  </section>
 
-  <!-- RENDER LOGS -->
-  <section id="render-logs-section">
-    <div id="render-logs-header">
-      <span>📋 Log Render</span>
-      <div class="logs-actions">
-        <button id="btn-clear-logs" class="btn-small">Bersihkan</button>
-        <button id="btn-toggle-logs" class="btn-small">▼</button>
-      </div>
-    </div>
-    <div id="render-logs-body">
-      <div id="render-logs-output">
-        <span class="log-info">[SpeedRender] v1.0.0 siap. Browser: <span id="browser-info"></span></span><br/>
-        <span class="log-info">[WebCodecs] Memeriksa dukungan browser...</span><br/>
-      </div>
-    </div>
-  </section>
+  <!-- RENDER LOGS SECTION (Moved to right panel) -->
 
   <!-- SETTINGS MODAL -->
   <div id="modal-settings" class="modal-backdrop" style="display:none">

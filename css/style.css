@@ -52,14 +52,16 @@
   --header-h:     60px;
   --timeline-h:   160px;
   --logs-h:       140px;
-  --left-w:       350px;
-  --right-w:      270px;
+  --left-w:       400px;
+  --right-w:      320px;
   --panel-gap:    0;
 }
 
 html, body {
   width: 100%; height: 100vh;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
   font-family: var(--font-main);
   background: var(--c-bg) radial-gradient(circle at 50% -20%, rgba(99, 102, 241, 0.15), transparent 60%);
   color: var(--c-text);

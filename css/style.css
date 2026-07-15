@@ -52,16 +52,14 @@
   --header-h:     60px;
   --timeline-h:   160px;
   --logs-h:       140px;
-  --left-w:       400px;
-  --right-w:      320px;
+  --left-w:       350px;
+  --right-w:      270px;
   --panel-gap:    0;
 }
 
 html, body {
   width: 100%; height: 100vh;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
   font-family: var(--font-main);
   background: var(--c-bg) radial-gradient(circle at 50% -20%, rgba(99, 102, 241, 0.15), transparent 60%);
   color: var(--c-text);
@@ -233,24 +231,17 @@ button { cursor: pointer; font-family: var(--font-main); font-size: 13px; border
 }
 
 #preview-area {
-  flex: 0 0 50vh;
-  width: 100%;
+  flex: 1;
   display: flex;
   flex-direction: column;
-  border-bottom: 1px solid var(--c-border);
-  background-color: #050508;
+  background: #000;
   position: relative;
-  background-image: 
-    linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px);
-  background-size: 40px 40px;
-  background-position: center center;
+  overflow: hidden;
 }
 
 #workspace {
   display: flex;
-  flex-direction: row;
-  flex: 1;
+  height: calc(100vh - var(--header-h) - var(--timeline-h));
   overflow: hidden;
   background: var(--c-bg);
 }
@@ -698,12 +689,10 @@ input[type="checkbox"]:checked + .toggle::after {
 
 /* ── PREVIEW AREA ────────────────────────────────────────────── */
 #preview-area {
-  background: #050508;
   flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  background: #000;
   position: relative;
   overflow: hidden;
 }
@@ -828,10 +817,9 @@ input[type="checkbox"]:checked + .toggle::after {
 
 /* ── TIMELINE ────────────────────────────────────────────────── */
 #timeline-section {
-  flex: 1;
+  height: var(--timeline-h);
   background: var(--c-surface);
-  border-top: none;
-  border-right: 1px solid var(--c-border);
+  border-top: 1px solid var(--c-border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1196,7 +1184,12 @@ input[type="checkbox"]:checked + .toggle::after {
   :root { --left-w: 240px; --right-w: 220px; }
 }
 @media (max-width: 900px) {
-  #workspace { grid-template-columns: 220px 1fr; }
+  #workspace {
+  display: flex;
+  height: calc(100vh - var(--header-h) - var(--timeline-h));
+  overflow: hidden;
+  background: var(--c-bg);
+}
   #panel-right { display: none; }
 }
 

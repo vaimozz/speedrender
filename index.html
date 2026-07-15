@@ -57,37 +57,6 @@
   </header>
 
   <!-- MAIN WORKSPACE -->
-    <section id="preview-area">
-      <div id="canvas-wrap">
-        <div class="canvas-grid-bg"></div>
-        <canvas id="main-canvas"></canvas>
-        <div id="canvas-overlay-ui">
-          <!-- Drag handles untuk overlay items -->
-        </div>
-      </div>
-      
-      <div id="preview-bottom-bar">
-        <div id="preview-controls">
-          <div id="preview-time">00:00 / 00:00</div>
-          <div class="preview-btns">
-            <button id="prev-skip-back" title="Mundur 5 detik">⏮</button>
-            <button id="prev-play-pause" title="Putar/Jeda">▶</button>
-            <button id="prev-stop" title="Berhenti">⏹</button>
-            <button id="prev-skip-fwd" title="Maju 5 detik">⏭</button>
-          </div>
-          <div class="preview-right">
-            <button id="prev-mute" title="Matikan Suara">🔊</button>
-            <button id="prev-fullscreen" title="Layar Penuh">⛶</button>
-          </div>
-        </div>
-        <div id="canvas-info-bar">
-          <span id="canvas-resolution">1920 × 1080</span>
-          <span id="canvas-fps">30 fps</span>
-          <span id="canvas-duration">Durasi: 0:00</span>
-          <span id="canvas-codec">WebCodecs: Aktif</span>
-        </div>
-      </div>
-    </section>
   <main id="workspace">
     <!-- LEFT PANEL -->
     <div id="panel-left-wrapper">
@@ -1208,35 +1177,37 @@
     <!-- CENTER: PREVIEW + CANVAS -->
 
     <!-- RIGHT PANEL -->
-  <section id="timeline-section">
-    <div id="timeline-toolbar">
-      <span class="timeline-label">📅 Timeline</span>
-      <div class="timeline-zoom">
-        <button id="tl-zoom-out">−</button>
-        <span id="tl-zoom-val">100%</span>
-        <button id="tl-zoom-in">+</button>
+    <section id="preview-area">
+      <div id="canvas-wrap">
+        <div class="canvas-grid-bg"></div>
+        <canvas id="main-canvas"></canvas>
+        <div id="canvas-overlay-ui">
+          <!-- Drag handles untuk overlay items -->
+        </div>
       </div>
-      <button id="tl-fit" class="btn-small">Sesuaikan</button>
-    </div>
-    <div id="timeline-ruler"></div>
-    <div id="timeline-tracks">
-      <div class="track-labels">
-        <div class="track-label">🎬 Video</div>
-        <div class="track-label">🖼️ Overlay</div>
-        <div class="track-label">🎵 Audio</div>
-        <div class="track-label">📝 Teks</div>
-        <div class="track-label">💬 Subtitle</div>
+      
+      <div id="preview-bottom-bar">
+        <div id="preview-controls">
+          <div id="preview-time">00:00 / 00:00</div>
+          <div class="preview-btns">
+            <button id="prev-skip-back" title="Mundur 5 detik">⏮</button>
+            <button id="prev-play-pause" title="Putar/Jeda">▶</button>
+            <button id="prev-stop" title="Berhenti">⏹</button>
+            <button id="prev-skip-fwd" title="Maju 5 detik">⏭</button>
+          </div>
+          <div class="preview-right">
+            <button id="prev-mute" title="Matikan Suara">🔊</button>
+            <button id="prev-fullscreen" title="Layar Penuh">⛶</button>
+          </div>
+        </div>
+        <div id="canvas-info-bar">
+          <span id="canvas-resolution">1920 × 1080</span>
+          <span id="canvas-fps">30 fps</span>
+          <span id="canvas-duration">Durasi: 0:00</span>
+          <span id="canvas-codec">WebCodecs: Aktif</span>
+        </div>
       </div>
-      <div class="tracks-content" id="tracks-content">
-        <div class="track" id="track-video"></div>
-        <div class="track" id="track-overlay"></div>
-        <div class="track" id="track-audio"></div>
-        <div class="track" id="track-text"></div>
-        <div class="track" id="track-subtitle"></div>
-        <div id="timeline-playhead"></div>
-      </div>
-    </div>
-  </section>
+    </section>
     <div id="panel-right-wrapper">
       <div class="right-tabs">
         <button class="right-tab-btn active" data-rtab="settings" title="Pengaturan">⚙️ Pengaturan</button>
@@ -1349,6 +1320,35 @@
       </aside>
     </div>
   </main>
+  <section id="timeline-section">
+    <div id="timeline-toolbar">
+      <span class="timeline-label">📅 Timeline</span>
+      <div class="timeline-zoom">
+        <button id="tl-zoom-out">−</button>
+        <span id="tl-zoom-val">100%</span>
+        <button id="tl-zoom-in">+</button>
+      </div>
+      <button id="tl-fit" class="btn-small">Sesuaikan</button>
+    </div>
+    <div id="timeline-ruler"></div>
+    <div id="timeline-tracks">
+      <div class="track-labels">
+        <div class="track-label">🎬 Video</div>
+        <div class="track-label">🖼️ Overlay</div>
+        <div class="track-label">🎵 Audio</div>
+        <div class="track-label">📝 Teks</div>
+        <div class="track-label">💬 Subtitle</div>
+      </div>
+      <div class="tracks-content" id="tracks-content">
+        <div class="track" id="track-video"></div>
+        <div class="track" id="track-overlay"></div>
+        <div class="track" id="track-audio"></div>
+        <div class="track" id="track-text"></div>
+        <div class="track" id="track-subtitle"></div>
+        <div id="timeline-playhead"></div>
+      </div>
+    </div>
+  </section>
 
   <!-- TIMELINE -->
 

@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: file:; media-src 'self' data: blob: file:; connect-src 'self' https://api.groq.com https://lrclib.net; worker-src 'self' blob:; object-src 'none'; base-uri 'self';" />
   <meta name="description" content="SpeedRender - Editor video gratis berbasis browser. Tanpa langganan, tanpa install. Didukung WebCodecs API." />
   <title>SpeedRender — Editor Video Gratis</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -320,6 +321,11 @@
               <input type="color" id="text-color" value="#ffffff" />
               <input type="text" id="text-color-hex" value="#ffffff" class="hex-input" />
             </div>
+            <label class="toggle-label mt-5">
+              <input id="text-color-rainbow" type="checkbox" />
+              <span class="toggle"></span>
+              Pelangi
+            </label>
           </div>
 
           <div class="control-group mt-15">
@@ -328,6 +334,11 @@
               <input type="color" id="highlight-color" value="#ffd54a" />
               <input type="text" id="highlight-color-hex" value="#ffd54a" class="hex-input" />
             </div>
+            <label class="toggle-label mt-5">
+              <input id="highlight-color-rainbow" type="checkbox" />
+              <span class="toggle"></span>
+              Pelangi
+            </label>
           </div>
 
           <div class="control-group mt-15">
@@ -342,7 +353,7 @@
             </select>
             <div style="margin-top:8px;">
               <input type="file" id="input-custom-font" accept=".ttf,.otf,.woff,.woff2" hidden />
-              <button class="btn-secondary full-width" onclick="document.getElementById('input-custom-font').click()">+ Upload Custom Font</button>
+              <button id="btn-upload-custom-font" class="btn-secondary full-width">+ Upload Custom Font</button>
             </div>
           </div>
 
@@ -590,6 +601,12 @@
                 </div>
                 <span>Bubbles</span>
               </div>
+              <div class="spectrum-style-card" data-style="3d-blocks">
+                <div class="spc-icon 3d-blocks-icon">
+                  <svg viewBox="0 0 40 40"><path d="M20 5 L35 12 L35 28 L20 35 L5 28 L5 12 Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 12 L20 20 L35 12 M20 20 L20 35" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 16 L20 20 M28 16 L20 20 M20 28 L20 20" stroke="currentColor" stroke-width="1.5"/></svg>
+                </div>
+                <span>3D Blocks</span>
+              </div>
             </div>
             <!-- Hidden select for JS compatibility -->
             <select id="spectrum-style" style="display:none">
@@ -614,6 +631,7 @@
               <option value="comet-storm">Comet Storm</option>
               <option value="waterdrop">Waterdrop</option>
               <option value="bubbles">Bubbles</option>
+              <option value="3d-blocks">3D Blocks</option>
             </select>
             <div class="control-group" style="margin-top:10px">
               <label>Warna Gradasi Spektrum</label>
@@ -621,6 +639,11 @@
                 <input id="spectrum-color" type="color" value="#7C3AED" title="Warna 1" style="flex:1" />
                 <input id="spectrum-color2" type="color" value="#2563EB" title="Warna 2" style="flex:1" />
               </div>
+              <label class="toggle-label mt-5">
+                <input id="spectrum-rainbow" type="checkbox" />
+                <span class="toggle"></span>
+                Pelangi Dinamis
+              </label>
             </div>
             <div class="control-group">
               <label>Posisi di Video</label>
@@ -839,6 +862,11 @@
             <div class="control-group">
               <label>Warna Partikel</label>
               <input id="particle-color" type="color" value="#7C3AED" />
+              <label class="toggle-label mt-5">
+                <input id="particle-rainbow" type="checkbox" />
+                <span class="toggle"></span>
+                Pelangi Dinamis
+              </label>
             </div>
             <div class="control-group">
               <label class="toggle-label">
@@ -920,6 +948,49 @@
               <input id="filter-grain" type="range" min="0" max="100" value="0" />
               <span id="filter-grain-val">0</span>
             </div>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="efek-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 0-10 10c0 5.5 4.5 10 10 10 5.5 0 10-4.5 10-10 0-5.5-4.5-10-10-10zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z"/><path d="M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
+            <h3>🎨 Color Grading</h3>
+          </div>
+          <p class="box-hint mb-10">Penyesuaian warna ini hanya berlaku pada media Background.</p>
+
+          <div class="control-group mt-10">
+            <label>Brightness (Kecerahan)</label>
+            <div class="slider-wrap"><input id="cg-brightness" type="range" min="0" max="200" value="100"/><span id="cg-brightness-val">100%</span></div>
+          </div>
+          <div class="control-group mt-10">
+            <label>Contrast (Kontras)</label>
+            <div class="slider-wrap"><input id="cg-contrast" type="range" min="0" max="200" value="100"/><span id="cg-contrast-val">100%</span></div>
+          </div>
+          <div class="control-group mt-10">
+            <label>Saturation (Saturasi)</label>
+            <div class="slider-wrap"><input id="cg-saturation" type="range" min="0" max="200" value="100"/><span id="cg-saturation-val">100%</span></div>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="efek-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><path d="M8 12h.01"/><path d="M16 12h.01"/><path d="M12 12h.01"/></svg>
+            <h3>🎬 Filter Kreatif</h3>
+          </div>
+          <div class="control-group mt-10">
+            <label>Pilih Filter Background</label>
+            <select id="cg-filter">
+              <option value="none">Tidak Ada (Normal)</option>
+              <option value="old-film">Old Film / Film Tua</option>
+              <option value="vhs">VHS Retro</option>
+              <option value="glitch">Glitch Effect</option>
+              <option value="rgb-split">RGB Split</option>
+              <option value="grayscale">Grayscale / Hitam Putih</option>
+              <option value="invert">Invert Colors</option>
+              <option value="blur">Dynamic Blur</option>
+              <option value="rain">Hujan (Rain)</option>
+              <option value="smoke">Asap (Smoke)</option>
+            </select>
           </div>
         </div>
       </div>
@@ -1122,55 +1193,6 @@
         </div>
       </div>
 
-      </div>
-
-      <!-- TAB: EFEK -->
-      <div class="tab-content" id="tab-efek">
-        <div class="panel-section">
-          <div class="efek-section-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 0-10 10c0 5.5 4.5 10 10 10 5.5 0 10-4.5 10-10 0-5.5-4.5-10-10-10zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z"/><path d="M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
-            <h3>🎨 Color Grading</h3>
-          </div>
-          <p class="box-hint mb-10">Penyesuaian warna ini hanya berlaku pada media Background.</p>
-          
-          <div class="control-group mt-10">
-            <label>Brightness (Kecerahan)</label>
-            <div class="slider-wrap"><input id="cg-brightness" type="range" min="0" max="200" value="100"/><span id="cg-brightness-val">100%</span></div>
-          </div>
-          <div class="control-group mt-10">
-            <label>Contrast (Kontras)</label>
-            <div class="slider-wrap"><input id="cg-contrast" type="range" min="0" max="200" value="100"/><span id="cg-contrast-val">100%</span></div>
-          </div>
-          <div class="control-group mt-10">
-            <label>Saturation (Saturasi)</label>
-            <div class="slider-wrap"><input id="cg-saturation" type="range" min="0" max="200" value="100"/><span id="cg-saturation-val">100%</span></div>
-          </div>
-        </div>
-
-        <div class="panel-section">
-          <div class="efek-section-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><path d="M8 12h.01"/><path d="M16 12h.01"/><path d="M12 12h.01"/></svg>
-            <h3>🎬 Filter Kreatif</h3>
-          </div>
-          <div class="control-group mt-10">
-            <label>Pilih Filter Background</label>
-            <select id="cg-filter">
-              <option value="none">Tidak Ada (Normal)</option>
-              <option value="old-film">Old Film / Film Tua</option>
-              <option value="vhs">VHS Retro</option>
-              <option value="glitch">Glitch Effect</option>
-              <option value="rgb-split">RGB Split</option>
-              <option value="grayscale">Grayscale / Hitam Putih</option>
-              <option value="invert">Invert Colors</option>
-              <option value="blur">Dynamic Blur</option>
-              <option value="rain">Hujan (Rain)</option>
-              <option value="smoke">Asap (Smoke)</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      </div>
       </aside>
     </div>
 
@@ -1366,7 +1388,7 @@
           <label>Groq API Key</label>
           <div class="input-with-button">
             <input id="settings-groq-key" type="password" placeholder="Masukkan API Key..." />
-            <button class="btn-icon-sm" onclick="toggleKeyVisibility('settings-groq-key')">👁</button>
+            <button id="btn-toggle-settings-key" class="btn-icon-sm">👁</button>
           </div>
           <p class="box-hint">Digunakan untuk auto-generate subtitle super cepat via AI (Whisper).</p>
         </div>

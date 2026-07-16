@@ -48,7 +48,14 @@ document.addEventListener('DOMContentLoaded', () => {
   // Timeline seek event
   window.addEventListener('timeline-seek', e => {
     const t = e.detail.time;
-    if (window._previewVideo) window._previewVideo.currentTime = t;
+    if (window._previewVideo) {
+      window._previewVideo.currentTime = t;
+    } else if (window.AudioEngine && window.AudioEngine.audioBuffers.length > 0) {
+      // BUG-12 FIX: Sync AudioEngine saat mode audio-only (tidak ada video)
+      const wasPlaying = window.AudioEngine.isPlaying;
+      window.AudioEngine.playFrom(t);
+      if (!wasPlaying) window.AudioEngine.pause();
+    }
     Timeline.setCurrentTime(t);
     SubtitleEngine.updateCurrentSubtitle(t);
     CanvasRenderer.setCurrentTime(t);
@@ -208,12 +215,16 @@ document.addEventListener('DOMContentLoaded', () => {
       CanvasRenderer.setMediaSource('video', item.el);
       const dur = item.el.duration || 10;
       Timeline.setDuration(dur);
+      // BUG-M03 FIX: Hapus clip video lama sebelum menambah yang baru agar tidak duplikat
+      if (window.Timeline?.clips) window.Timeline.clips.video = [];
       Timeline.addClip('video', { id: item.id, name: item.name, start: 0, end: dur });
       document.getElementById('canvas-duration').textContent = `Durasi: ${SR_Utils.formatTime(dur)}`;
     } else {
       window._previewVideo = null;
       CanvasRenderer.setMediaSource('image', item.el);
       Timeline.setDuration(10);
+      // BUG-M03 FIX: Hapus clip video lama sebelum menambah yang baru agar tidak duplikat
+      if (window.Timeline?.clips) window.Timeline.clips.video = [];
       Timeline.addClip('video', { id: item.id, name: item.name, start: 0, end: 10 });
     }
     SR_Utils.showToast(`"${item.name}" dimuat ke preview`, 'info');
@@ -233,9 +244,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const item = await AudioEngine.loadAudioFile(file);
         renderAudioList();
         Timeline.addClip('audio', { id: item.id, name: item.name, start: 0, end: item.duration });
-        if (AudioEngine.audioBuffers.length === 1) {
-          updateAudioDuration();
-        }
+        // BUG-M02 FIX: Selalu update durasi setelah setiap audio ditambahkan, bukan hanya audio pertama
+        updateAudioDuration();
       } catch(err) {
         SR_Utils.showToast('Gagal memuat audio: ' + err.message, 'error');
       }
@@ -264,8 +274,12 @@ document.addEventListener('DOMContentLoaded', () => {
     list.querySelectorAll('[data-del]').forEach(btn => {
       btn.addEventListener('click', e => {
         e.stopPropagation();
-        AudioEngine.removeAudio(btn.dataset.del);
+        const delId = btn.dataset.del;
+        AudioEngine.removeAudio(delId);
+        // BUG-7 FIX: Hapus clip dari timeline dan update durasi setelah audio dihapus
+        Timeline.removeClip('audio', delId);
         renderAudioList();
+        updateAudioDuration();
       });
     });
   }
@@ -292,6 +306,12 @@ document.addEventListener('DOMContentLoaded', () => {
     AudioEngine.setVolume(parseInt(val));
   });
 
+  const audioLoopEl = document.getElementById('audio-loop');
+  AudioEngine.setLoop(audioLoopEl?.checked || false);
+  audioLoopEl?.addEventListener('change', e => {
+    AudioEngine.setLoop(e.target.checked);
+  });
+
   // ── MASTERING AUDIO ──────────────────────────────────────────
   function updateMastering() {
     const bass = parseFloat(document.getElementById('audio-eq-bass')?.value || 0);
@@ -306,7 +326,13 @@ document.addEventListener('DOMContentLoaded', () => {
   ['audio-eq-bass', 'audio-eq-treble', 'audio-reverb', 'audio-pan'].forEach(id => {
     document.getElementById(id)?.addEventListener('input', e => {
       const valEl = document.getElementById(id + '-val');
-      if (valEl) valEl.textContent = e.target.value + (id.includes('eq') ? 'dB' : '%');
+      if (valEl) {
+        // BUG-L06 FIX: audio-pan ditampilkan tanpa unit (bukan '%'), eq pakai 'dB', reverb pakai '%'
+        let unit = '%';
+        if (id.includes('eq')) unit = 'dB';
+        else if (id === 'audio-pan') unit = '';
+        valEl.textContent = e.target.value + unit;
+      }
       updateMastering();
     });
   });
@@ -339,7 +365,13 @@ document.addEventListener('DOMContentLoaded', () => {
     ['audio-eq-bass', 'audio-eq-treble', 'audio-reverb', 'audio-pan'].forEach(id => {
        const el = document.getElementById(id);
        const valEl = document.getElementById(id + '-val');
-       if (el && valEl) valEl.textContent = el.value + (id.includes('eq') ? 'dB' : (id.includes('pan') ? '' : '%'));
+       if (el && valEl) {
+         // BUG-L06 FIX: konsisten dengan listener di atas — pan tanpa unit
+         let unit = '%';
+         if (id.includes('eq')) unit = 'dB';
+         else if (id === 'audio-pan') unit = '';
+         valEl.textContent = el.value + unit;
+       }
     });
     
     updateMastering();
@@ -372,6 +404,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
   
+  // BUG-M06 FIX: Inisialisasi window.app sekali saja di satu tempat
   window.app = window.app || {};
   window.app.setCustomSpectrumUI = () => {
     const customBtn = document.querySelector('[data-specpos="custom"]');
@@ -383,8 +416,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (sel) sel.value = 'custom';
   };
 
-  ['spectrum-color', 'spectrum-color2'].forEach(id => {
-    document.getElementById(id)?.addEventListener('input', updateSpectrum);
+  ['spectrum-color', 'spectrum-color2', 'spectrum-rainbow'].forEach(id => {
+    document.getElementById(id)?.addEventListener(id === 'spectrum-rainbow' ? 'change' : 'input', updateSpectrum);
   });
 
   // Spectrum height/opacity sliders
@@ -402,8 +435,8 @@ document.addEventListener('DOMContentLoaded', () => {
     CanvasRenderer.setSpectrumEnabled(
       on,
       document.getElementById('spectrum-style').value,
-      document.getElementById('spectrum-color').value,
-      document.getElementById('spectrum-color2')?.value || '#2563EB',
+      document.getElementById('spectrum-rainbow')?.checked ? 'rainbow' : document.getElementById('spectrum-color').value,
+      document.getElementById('spectrum-rainbow')?.checked ? 'rainbow' : (document.getElementById('spectrum-color2')?.value || '#2563EB'),
       document.getElementById('spectrum-position').value,
       parseInt(document.getElementById('spectrum-height')?.value || 35),
       parseInt(document.getElementById('spectrum-opacity')?.value || 80),
@@ -481,7 +514,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const enabled = document.getElementById('toggle-particles')?.checked || false;
     const type    = document.getElementById('particle-type')?.value   || 'star';
     const count   = parseInt(document.getElementById('particle-count')?.value || 50);
-    const color   = document.getElementById('particle-color')?.value  || '#7C3AED';
+    const color   = document.getElementById('particle-rainbow')?.checked ? 'rainbow' : (document.getElementById('particle-color')?.value  || '#7C3AED');
     const beat    = document.getElementById('particle-beat-sync')?.checked !== false;
     CanvasRenderer.setParticles(enabled, type, count, color, beat);
   }
@@ -494,8 +527,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('particle-count-val').textContent = e.target.value;
     updateParticles();
   });
-  ['particle-type','particle-color','particle-beat-sync'].forEach(id => {
-    document.getElementById(id)?.addEventListener('change', updateParticles);
+  ['particle-type','particle-color','particle-beat-sync','particle-rainbow'].forEach(id => {
+    document.getElementById(id)?.addEventListener(id === 'particle-color' ? 'input' : 'change', updateParticles);
   });
 
   // ── AUDIO FADE SLIDERS ─────────────────────────────────────────
@@ -644,7 +677,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
   });
-  window.app = window.app || {};
+  // BUG-M06 FIX: Tidak perlu re-init window.app — sudah diinisialisasi di atas (baris ~375)
   window.app.setCustomLogoUI = () => {
     document.querySelectorAll('.pos-btn').forEach(b => b.classList.remove('active'));
   };
@@ -663,25 +696,24 @@ document.addEventListener('DOMContentLoaded', () => {
     CanvasRenderer.setLogoBeatReactive(document.getElementById('logo-beat-reactive').checked, e.target.value);
   });
   
-  // Animasi Berlanjut
-  ['logo-anim-mode', 'logo-anim-speed'].forEach(id => {
-    document.getElementById(id)?.addEventListener('input', (e) => {
-      if (id === 'logo-anim-speed') {
-        const valEl = document.getElementById('logo-anim-speed-val');
-        if (valEl) valEl.textContent = e.target.value;
-      }
-      CanvasRenderer.setLogoAnim(
-        document.getElementById('logo-anim-mode').value,
-        parseInt(document.getElementById('logo-anim-speed').value)
-      );
-    });
-    document.getElementById(id)?.addEventListener('change', () => {
-      CanvasRenderer.setLogoAnim(
-        document.getElementById('logo-anim-mode').value,
-        parseInt(document.getElementById('logo-anim-speed').value)
-      );
-    });
+  // Animasi Berlanjut — BUG-1/2 FIX:
+  // 1. Deklarasikan helper update agar tidak ada duplikasi kode
+  // 2. Null-check pada speed val element sebelum set .textContent
+  function _applyLogoAnim() {
+    const modeEl  = document.getElementById('logo-anim-mode');
+    const speedEl = document.getElementById('logo-anim-speed');
+    if (!modeEl || !speedEl) return;
+    CanvasRenderer.setLogoAnim(modeEl.value, parseInt(speedEl.value));
+  }
+
+  document.getElementById('logo-anim-speed')?.addEventListener('input', (e) => {
+    const valEl = document.getElementById('logo-anim-speed-val');
+    if (valEl) valEl.textContent = e.target.value; // null-check via if (BUG-2 FIX)
+    _applyLogoAnim();
   });
+  // Gunakan 'change' saja untuk select mode agar tidak double-trigger (BUG-1 FIX)
+  document.getElementById('logo-anim-mode')?.addEventListener('change', _applyLogoAnim);
+  document.getElementById('logo-anim-speed')?.addEventListener('change', _applyLogoAnim);
 
   // ── OVERLAY FILES ─────────────────────────────────────────────
   setupDropZone('drop-zone-overlay', 'input-overlay', handleOverlayFiles);
@@ -742,8 +774,14 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-toggle-key')?.addEventListener('click', () => {
     if (keyInput) keyInput.type = keyInput.type === 'password' ? 'text' : 'password';
   });
+  document.getElementById('btn-toggle-settings-key')?.addEventListener('click', () => {
+    toggleKeyVisibility('settings-groq-key');
+  });
 
   // ── CUSTOM FONT UPLOAD ─────────────────────────────────────────
+  document.getElementById('btn-upload-custom-font')?.addEventListener('click', () => {
+    document.getElementById('input-custom-font')?.click();
+  });
   document.getElementById('input-custom-font')?.addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -782,7 +820,7 @@ document.addEventListener('DOMContentLoaded', () => {
       SR_Utils.showToast('Masukkan Groq API Key yang valid di tab Pengaturan!', 'error');
       return;
     }
-    SR_Utils.showToast('Menyiapkan audio untuk AssemblyAI (mencampur semua track)...', 'info');
+    SR_Utils.showToast('Menyiapkan audio untuk Groq Whisper (mencampur semua track)...', 'info'); // BUG-6 FIX: was "AssemblyAI"
     
     // Gunakan fungsi generateOfflineMix agar semua track audio tergabung dengan timing yang benar
     const totalDuration = AudioEngine.getTotalDuration();
@@ -828,8 +866,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!window.SubtitleEngine) return;
     SubtitleEngine.updateStyle({
       font: document.getElementById('sub-font')?.value || 'Inter',
-      color: document.getElementById('text-color').value,
-      highlightColor: document.getElementById('highlight-color').value,
+      color: document.getElementById('text-color-rainbow')?.checked ? 'rainbow' : document.getElementById('text-color').value,
+      highlightColor: document.getElementById('highlight-color-rainbow')?.checked ? 'rainbow' : document.getElementById('highlight-color').value,
       strokeColor: document.getElementById('stroke-color').value,
       boxStyle: document.getElementById('sub-box-style')?.value || 'shadow',
       transformMode: document.querySelector('#sub-animation-grid .pill-anim.active')?.dataset.anim || 'normal',
@@ -846,10 +884,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Attach event listeners to all style inputs
-  ['sub-font', 'text-color', 'highlight-color', 'stroke-color', 'sub-box-style', 'sub-rotation', 'sub-skew-x', 'sub-offset-x', 'sub-offset-y'].forEach(id => {
+  // BUG-L05 FIX: Tambahkan 'sub-size' agar perubahan ukuran font langsung terupdate
+  ['sub-font', 'text-color', 'highlight-color', 'stroke-color', 'sub-box-style', 'sub-size', 'sub-rotation', 'sub-skew-x', 'sub-offset-x', 'sub-offset-y', 'text-color-rainbow', 'highlight-color-rainbow'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
       el.addEventListener('input', (e) => {
+        if (id === 'sub-size') {
+          const valEl = document.getElementById('sub-size-val');
+          if (valEl) valEl.textContent = e.target.value + 'px';
+        }
         if (id === 'sub-rotation') {
           const valEl = document.getElementById('sub-rotation-val');
           if (valEl) valEl.textContent = e.target.value + '°';
@@ -899,6 +942,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       if (window._previewVideo) window._previewVideo.pause();
       window.AudioEngine?.pause();
+      window.CanvasRenderer?.stopPreview(); // BUG-C04 FIX: Hentikan loop rAF agar tidak double-loop
     }
   });
 
@@ -919,6 +963,8 @@ document.addEventListener('DOMContentLoaded', () => {
     window.CanvasRenderer?.drawFrame(0);
   });
   document.getElementById('btn-preview-play').addEventListener('click', () => {
+    // BUG-M04 FIX: Langsung trigger klik pada tombol play/pause utama
+    // (sebelumnya bisa menyebabkan double-toggle jika ada handler lain)
     document.getElementById('prev-play-pause').click();
   });
   document.getElementById('prev-skip-back').addEventListener('click', () => {
@@ -940,16 +986,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   document.getElementById('prev-mute').addEventListener('click', () => {
-    // BUG-013 FIX: Mute juga handle AudioEngine, bukan hanya video
-    if (window._previewVideo) {
-      window._previewVideo.muted = !window._previewVideo.muted;
-      document.getElementById('prev-mute').textContent = window._previewVideo.muted ? '🔇' : '🔊';
-    } else if (window.AudioEngine) {
-      // Jika tidak ada video (hanya image + audio), toggle volume AudioEngine
-      const isMuted = AudioEngine.isMuted;
-      AudioEngine.setMuted(!isMuted);
-      document.getElementById('prev-mute').textContent = !isMuted ? '🔇' : '🔊';
+    // BUG-13 FIX: Mute KEDUANYA (video elemen dan AudioEngine) sekaligus
+    const isMutedNow = window.AudioEngine?.isMuted;
+    if (window.AudioEngine) {
+      window.AudioEngine.setMuted(!isMutedNow);
     }
+    if (window._previewVideo) {
+      window._previewVideo.muted = !isMutedNow;
+    }
+    document.getElementById('prev-mute').textContent = !isMutedNow ? '🔇' : '🔊';
   });
   document.getElementById('prev-fullscreen').addEventListener('click', () => {
     if (document.fullscreenElement) {
@@ -1004,13 +1049,17 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('tl-fit').addEventListener('click', () => Timeline.fitToWindow());
 
   // ── RENDER LOGS ───────────────────────────────────────────────
-  document.getElementById('btn-clear-logs').addEventListener('click', () => {
-    document.getElementById('render-logs-output').innerHTML = '<span class="log-info">[SpeedRender] Log dibersihkan</span>\n';
+  document.getElementById('btn-clear-logs')?.addEventListener('click', () => {
+    const out = document.getElementById('render-logs-output');
+    if (out) out.innerHTML = '<span class="log-info">[SpeedRender] Log dibersihkan</span>\n';
   });
-  document.getElementById('btn-toggle-logs').addEventListener('click', () => {
+  document.getElementById('btn-toggle-logs')?.addEventListener('click', () => {
     const section = document.getElementById('render-logs-section');
-    section.classList.toggle('collapsed');
-    document.getElementById('btn-toggle-logs').textContent = section.classList.contains('collapsed') ? '▲' : '▼';
+    if (section) {
+      section.classList.toggle('collapsed');
+      const btn = document.getElementById('btn-toggle-logs');
+      if (btn) btn.textContent = section.classList.contains('collapsed') ? '▲' : '▼';
+    }
   });
 
   // ── SETTINGS MODAL ────────────────────────────────────────────
@@ -1032,13 +1081,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const val = keyInput.value.trim();
       if (val) {
         localStorage.setItem('sr_groq_key', val);
-        SR_Utils.showToast('Groq API Key berhasil disimpan', 'success');
         const mainInput = document.getElementById('groq-api-key');
         if (mainInput) mainInput.value = val;
         updateKeyStatus();
       }
     }
     document.getElementById('modal-settings').style.display = 'none';
+    // BUG-17 FIX: Satu toast saja — sebelumnya ada 2 toast berturut-turut
     SR_Utils.showToast('Pengaturan disimpan', 'success');
   });
 
@@ -1052,69 +1101,106 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('modal-render').style.display = 'none';
     });
   });
-  document.getElementById('btn-add-to-queue-modal').addEventListener('click', addCurrentConfigToQueue);
-  document.getElementById('btn-add-render-job').addEventListener('click', addCurrentConfigToQueue);
+  document.getElementById('btn-add-to-queue-modal').addEventListener('click', () => addCurrentConfigToQueue());
+  document.getElementById('btn-add-render-job').addEventListener('click', () => addCurrentConfigToQueue());
 
-  async function addCurrentConfigToQueue() {
-    const res = document.getElementById('render-res')?.value || document.getElementById('output-resolution').value;
-    const fps = document.getElementById('render-fps-modal')?.value || document.getElementById('output-fps').value;
-    const fmt = document.getElementById('render-fmt')?.value || document.getElementById('output-format').value;
-    
+  // ── Kumpulkan config render dari UI ─────────────────────────────
+  function collectRenderConfig() {
+    const res  = document.getElementById('render-res')?.value       || document.getElementById('output-resolution')?.value || '1280x720';
+    const fps  = document.getElementById('render-fps-modal')?.value || document.getElementById('output-fps')?.value         || '30';
+    const fmt  = document.getElementById('render-fmt')?.value       || document.getElementById('output-format')?.value     || 'mp4';
+    const hwAccel  = document.getElementById('render-hw-accel')?.value   || 'prefer-hardware';
+    const name     = document.getElementById('render-filename')?.value   || document.getElementById('project-name')?.value  || 'speedrender_output';
+    const quality  = document.getElementById('output-quality')?.value    || 'medium';
     const trimStart = parseFloat(document.getElementById('render-trim-start')?.value) || 0;
-    const trimEnd = parseFloat(document.getElementById('render-trim-end')?.value) || 0;
+    const trimEnd   = parseFloat(document.getElementById('render-trim-end')?.value)   || 0;
 
-    // Durasi render: ambil dari input manual (detik), atau dari media yang dimuat
-    let dur = 10; // default fallback
+    // Durasi: dari input manual atau dari media yang dimuat
+    let dur = 10;
     const manualDurInput = document.getElementById('render-duration')?.value;
     if (manualDurInput && parseFloat(manualDurInput) > 0) {
-      dur = parseFloat(manualDurInput); // Langsung dalam detik (BUG-005 FIX: bukan * 60)
+      dur = parseFloat(manualDurInput);
     } else {
-      const vidDur = window._previewVideo?.duration || 0;
+      const vidDur  = window._previewVideo?.duration || 0;
       const audioDur = window.AudioEngine ? AudioEngine.getTotalDuration() : 0;
       dur = Math.max(vidDur, audioDur) || 10;
     }
+    if (trimEnd > trimStart) dur = trimEnd - trimStart;
 
-    // Terapkan trim durasi
-    if (trimEnd > trimStart) {
-      dur = trimEnd - trimStart;
-    }
-    
-    const hwAccel = document.getElementById('render-hw-accel')?.value || 'prefer-hardware';
-    const name = document.getElementById('render-filename')?.value || document.getElementById('project-name').value;
-    const quality = document.getElementById('output-quality').value;
-
-    if (res === 'custom') {
-      SR_Utils.showToast('Pilih resolusi terlebih dahulu', 'warn');
-      return;
-    }
-
-    let fileHandle = null;
-    if (window.showSaveFilePicker) {
-      try {
-        fileHandle = await window.showSaveFilePicker({
-          suggestedName: `${name}.${fmt}`,
-          types: [{
-            description: 'Video File',
-            accept: { [fmt === 'mp4' ? 'video/mp4' : 'video/webm']: [`.${fmt}`] },
-          }],
-        });
-      } catch (err) {
-        SR_Utils.showToast('Penyimpanan dibatalkan', 'warn');
-        return; // User cancelled
-      }
-    } else {
-      SR_Utils.showToast('Browser tidak mendukung direct-saving, menggunakan mode memori (Beresiko crash untuk durasi panjang)', 'warn');
-    }
-
-    RenderQueue.addJob({ resolution: res, fps, format: fmt, duration: dur, filename: name, quality, hwAccel, trimStart, trimEnd, fileHandle });
-    SR_Utils.showToast('Ditambahkan ke antrian render!', 'success');
+    return { res, fps, fmt, hwAccel, name, quality, trimStart, dur };
   }
 
+  // ── Tambah ke antrian (TANPA file picker) ────────────────────────
+  // File picker hanya diperlukan saat render mulai, bukan saat antri.
+  function addCurrentConfigToQueue() {
+    try {
+      const config = collectRenderConfig();
+      const { res, fps, fmt, hwAccel, name, quality, trimStart, dur } = config;
+
+      if (!res || res === 'custom') {
+        SR_Utils.showToast('Pilih resolusi terlebih dahulu', 'warn');
+        return false;
+      }
+
+      RenderQueue.addJob({ resolution: res, fps, format: fmt, duration: dur,
+                            filename: name, quality, hwAccel, trimStart,
+                            fileHandle: null /* akan diisi saat render mulai */ });
+      SR_Utils.showToast('Ditambahkan ke antrian render! ✅', 'success');
+      return true;
+    } catch(err) {
+      SR_Utils.appendLog('[Error] addCurrentConfigToQueue: ' + err.message, 'error');
+      return false;
+    }
+  }
+
+  // ── Mulai Render ─────────────────────────────────────────────────
   document.getElementById('btn-start-render').addEventListener('click', async () => {
-    if (RenderQueue.getQueue().length === 0) await addCurrentConfigToQueue();
-    await RenderQueue.runAll();
+    try {
+      const config = collectRenderConfig();
+      const { res, fps, fmt, hwAccel, name, quality, trimStart, dur } = config;
+
+      if (!res || res === 'custom') {
+        SR_Utils.showToast('Pilih resolusi terlebih dahulu', 'warn');
+        return;
+      }
+
+      // Coba dapatkan file handle (streaming ke disk) → jika gagal/cancel, fallback ke memori
+      let fileHandle = null;
+      if (window.showSaveFilePicker) {
+        try {
+          fileHandle = await window.showSaveFilePicker({
+            suggestedName: `${name}.${fmt}`,
+            types: [{ description: 'Video File', accept: { [fmt === 'mp4' ? 'video/mp4' : 'video/webm']: [`.${fmt}`] } }],
+          });
+        } catch (err) {
+          if (err.name === 'AbortError') {
+            SR_Utils.showToast('Dialog dibatalkan. Render akan disimpan sebagai download otomatis.', 'info');
+          }
+        }
+      }
+
+      if (RenderQueue.getQueue().filter(j => j.status === 'waiting').length === 0) {
+        RenderQueue.addJob({ resolution: res, fps, format: fmt, duration: dur,
+                              filename: name, quality, hwAccel, trimStart, fileHandle });
+      } else {
+        const firstWaiting = RenderQueue.getQueue().find(j => j.status === 'waiting');
+        if (firstWaiting) {
+          firstWaiting.config.fileHandle = fileHandle;
+        }
+      }
+
+      document.getElementById('modal-render').style.display = 'none'; // BUG-FIX: Tutup modal
+      await RenderQueue.runAll();
+    } catch(err) {
+      SR_Utils.appendLog('[Error] btn-start-render: ' + err.message, 'error');
+    }
   });
+
   document.getElementById('btn-start-render-all').addEventListener('click', async () => {
+    if (RenderQueue.getQueue().filter(j => j.status === 'waiting').length === 0) {
+      SR_Utils.showToast('Tambahkan job ke antrian terlebih dahulu', 'warn');
+      return;
+    }
     await RenderQueue.runAll();
   });
 
@@ -1147,12 +1233,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ── SETTINGS LOADER ───────────────────────────────────────────
   function loadSettings() {
-    const key = localStorage.getItem('sr_assembly_key');
-    if (key) {
-      const mainInput = document.getElementById('assembly-api-key');
-      const settingsInput = document.getElementById('settings-assembly-key');
-      if (mainInput) mainInput.value = key;
-      if (settingsInput) settingsInput.value = key;
+    // BUG-M01 FIX: Muat Groq API key (bukan AssemblyAI yang sudah tidak digunakan)
+    const groqKey = localStorage.getItem('sr_groq_key');
+    if (groqKey) {
+      const mainInput = document.getElementById('groq-api-key');
+      const settingsInput = document.getElementById('settings-groq-key');
+      if (mainInput) mainInput.value = groqKey;
+      if (settingsInput) settingsInput.value = groqKey;
     }
   }
 

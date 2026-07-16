@@ -26,6 +26,7 @@ const RenderQueue = (() => {
         resolution: config.resolution || '1280x720',
         hwAccel: config.hwAccel || 'prefer-hardware', // BUG-I FIX: hwAccel tidak pernah disimpan ke config
         fileHandle: config.fileHandle || null,
+        trimStart: config.trimStart || 0,  // FIX: trimStart tidak tersimpan → encoder selalu mulai dari t=0
       },
       status: 'waiting',
       progress: 0,
@@ -191,21 +192,40 @@ const RenderQueue = (() => {
 
     const html = queue.length === 0
       ? '<p class="empty-hint">Belum ada antrian render.</p>'
-      : queue.map(job => `
+      : queue.map(job => {
+          // BUG-FIX: Escape nama job untuk mencegah XSS
+          const safeName = SR_Utils.escapeHtml(job.name);
+          const safeRes = SR_Utils.escapeHtml(job.config.resolution);
+          const safeFmt = SR_Utils.escapeHtml(job.config.format.toUpperCase());
+          const safeQuality = SR_Utils.escapeHtml(job.config.quality);
+          return `
           <div class="render-job" data-id="${job.id}">
             <div class="render-job-info">
-              <div class="render-job-name">${job.name}</div>
-              <div class="render-job-meta">${job.config.resolution} • ${job.config.fps}fps • ${job.config.format.toUpperCase()} • ${job.config.quality}</div>
+              <div class="render-job-name">${safeName}</div>
+              <div class="render-job-meta">${safeRes} • ${job.config.fps}fps • ${safeFmt} • ${safeQuality}</div>
               ${job.status === 'running' ? `<div class="progress-bar-wrap" style="margin-top:4px"><div class="progress-bar" style="width:${job.progress}%"></div></div>` : ''}
             </div>
             <span class="render-job-status status-${job.status}">${statusLabel(job.status)}</span>
-            ${job.status === 'done' ? `<button class="btn-icon-sm" onclick="RenderQueue.reDownload('${job.id}')">⬇</button>` : ''}
-            ${['waiting','error'].includes(job.status) ? `<button class="btn-icon-sm" style="color:#ef4444" onclick="RenderQueue.removeJob('${job.id}')">✕</button>` : ''}
+            ${job.status === 'done' ? `<button class="btn-icon-sm" data-render-action="download" data-job-id="${job.id}">⬇</button>` : ''}
+            ${['waiting','error'].includes(job.status) ? `<button class="btn-icon-sm" style="color:#ef4444" data-render-action="remove" data-job-id="${job.id}">✕</button>` : ''}
           </div>
-        `).join('');
+        `;
+        }).join('');
 
     if (sideQ) sideQ.innerHTML = html;
     if (modalQ) modalQ.innerHTML = html;
+    [sideQ, modalQ].forEach(bindQueueActions);
+  }
+
+  function bindQueueActions(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-render-action]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.jobId;
+        if (btn.dataset.renderAction === 'download') reDownload(id);
+        if (btn.dataset.renderAction === 'remove') removeJob(id);
+      });
+    });
   }
 
   function statusLabel(s) {

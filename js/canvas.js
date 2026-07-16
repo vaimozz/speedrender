@@ -154,6 +154,8 @@ const CanvasRenderer = (() => {
   // --- INTERACTION STATE ---
   let isDraggingSubtitle = false;
   let isResizingSubtitle = false;
+  let initialSubtitleOffsetX = 0; // BUG-C01 FIX: Deklarasi variabel yang hilang
+  let initialSubtitleOffsetY = 0; // BUG-C01 FIX: Deklarasi variabel yang hilang
   let initialSubtitleX = 0.5;
   let initialSubtitleY = 0.8;
   let initialSubtitleSize = 36;
@@ -587,8 +589,17 @@ const CanvasRenderer = (() => {
     outputHeight = h;
     canvas.width = w;
     canvas.height = h;
+    // BUG-L01 FIX: Invalidate cached offscreen canvas saat resolusi berubah
+    window._cachedBgCanvas = null;
+    window._cachedBgImg = null;
+    window._filmGrainCanvas = null;
+    window._filmGrainPattern = null;
+    window._glowCanvas = null;
+    window._glowCtx = null;
+    window._mainBlurCanvas = null;
+    window._mainBlurCtx = null;
     const maxW = canvas.parentElement?.clientWidth || w;
-    const maxH = Math.max(1, (canvas.parentElement?.clientHeight || h) - 60); // BUG-K FIX: maxH tidak bisa negatif
+    const maxH = Math.max(1, (canvas.parentElement?.clientHeight || h) - 60);
     const scale = Math.min(maxW / w, maxH / h, 1);
     canvas.style.width = (w * scale) + 'px';
     canvas.style.height = (h * scale) + 'px';
@@ -1056,7 +1067,7 @@ const CanvasRenderer = (() => {
 
     // ── Particles (drawn last, on top) ──
     if (particlesEnabled) {
-      drawParticles(W, H);
+      drawParticles(W, H, t);
     }
   }
 
@@ -1518,15 +1529,19 @@ const CanvasRenderer = (() => {
 
   // ── SPECTRUM ON CANVAS ────────────────────────────────────────
   function drawSpectrum(W, H, t) {
+    const _t = t || (performance.now() / 1000);
+    let _spectrumColor = spectrumColor === 'rainbow' ? 'hsl(' + Math.floor((_t * 100) % 360) + ', 100%, 60%)' : spectrumColor;
+    let _spectrumColor2 = spectrumColor2 === 'rainbow' ? 'hsl(' + Math.floor(((_t * 100) + 60) % 360) + ', 100%, 60%)' : spectrumColor2;
     let data;
     if (window.AudioEngine) {
-      // FIX SPECTRUM: Saat preview real-time, gunakan live analyser (tanpa argumen t)
-      // agar spektrum bergerak sinkron dengan audio yang sedang diputar.
-      // Offline FFT (dengan t) hanya digunakan saat Encoder sedang merender frame-by-frame.
       const isEncoding = window.Encoder?.isEncoding;
-      data = isEncoding
-        ? window.AudioEngine.getFreqData(t)      // offline FFT untuk render
-        : window.AudioEngine.getFreqData();       // live analyser untuk preview
+      const hasAudioBuffers = (window.AudioEngine.audioBuffers?.length || 0) > 0;
+      if (isEncoding || hasAudioBuffers) {
+        const analysisTime = isEncoding ? t : (window.AudioEngine.getCurrentTime?.() ?? t);
+        data = window.AudioEngine.getFreqData(analysisTime);
+      } else {
+        data = window.AudioEngine.getFreqData();
+      }
     }
     // If no real data, create animated demo bars
     if (!data || data.length === 0) {
@@ -1571,11 +1586,11 @@ const CanvasRenderer = (() => {
 
     // Gradien siap pakai untuk semua gaya spektrum
     const specGradV = ctx.createLinearGradient(0, sY + sH, 0, sY); // vertikal (bawah→atas)
-    specGradV.addColorStop(0, spectrumColor);
-    specGradV.addColorStop(1, spectrumColor2);
+    specGradV.addColorStop(0, _spectrumColor);
+    specGradV.addColorStop(1, _spectrumColor2);
     const specGradH = ctx.createLinearGradient(sX, 0, sX + sW, 0); // horizontal (kiri→kanan)
-    specGradH.addColorStop(0, spectrumColor);
-    specGradH.addColorStop(1, spectrumColor2);
+    specGradH.addColorStop(0, _spectrumColor);
+    specGradH.addColorStop(1, _spectrumColor2);
 
     if ((isDraggingSpectrum || isResizingSpectrum || (hoverState && hoverTarget === 'spectrum')) && spectrumEnabled && !window.Encoder?.isEncoding) {
       ctx.strokeStyle = 'rgba(16, 185, 129, 0.8)';
@@ -1596,7 +1611,7 @@ const CanvasRenderer = (() => {
     // Terapkan properti glow premium jika diaktifkan
     if (spectrumGlow) {
       ctx.shadowBlur = 15 + beatScale * 10; // Bloom intens meningkat saat beat
-      ctx.shadowColor = spectrumColor;
+      ctx.shadowColor = _spectrumColor;
       ctx.globalCompositeOperation = 'screen'; // Blend mode layar untuk glow lebih terang
     }
 
@@ -1649,8 +1664,8 @@ const CanvasRenderer = (() => {
       const cx = sX + sW/2, cy = sY + sH/2;
       const baseR = Math.min(sW, sH) * 0.2;
       const gradR = ctx.createRadialGradient(cx, cy, baseR, cx, cy, baseR + sH*0.4);
-      gradR.addColorStop(0, spectrumColor);
-      gradR.addColorStop(1, spectrumColor2);
+      gradR.addColorStop(0, _spectrumColor);
+      gradR.addColorStop(1, _spectrumColor2);
       
       ctx.strokeStyle = gradR;
       ctx.lineWidth = 3;
@@ -1678,9 +1693,9 @@ const CanvasRenderer = (() => {
       const barW = sW / barCount;
       const half = sY + sH / 2;
       const grad = ctx.createLinearGradient(0, sY, 0, sY + sH);
-      grad.addColorStop(0, spectrumColor);
-      grad.addColorStop(0.5, spectrumColor2);
-      grad.addColorStop(1, spectrumColor);
+      grad.addColorStop(0, _spectrumColor);
+      grad.addColorStop(0.5, _spectrumColor2);
+      grad.addColorStop(1, _spectrumColor);
       
       ctx.strokeStyle = grad;
       ctx.lineWidth = Math.max(1, barW * 0.75);
@@ -1702,7 +1717,7 @@ const CanvasRenderer = (() => {
       const gap = sW / barCount;
       ctx.fillStyle = specGradV;
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = _spectrumColor; }
       
       for (let i = 0; i < barCount; i++) {
         const val = data[i] / 255;
@@ -1719,7 +1734,7 @@ const CanvasRenderer = (() => {
       ctx.strokeStyle = specGradV;
       ctx.lineWidth = Math.max(1, gap * 0.3);
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = _spectrumColor; }
       
       ctx.beginPath();
       for (let i = 0; i < barCount; i++) {
@@ -1739,8 +1754,8 @@ const CanvasRenderer = (() => {
       ctx.globalAlpha = alpha;
       // Wave 1 (atas): warna 1
       ctx.beginPath();
-      ctx.strokeStyle = spectrumColor;
-      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
+      ctx.strokeStyle = _spectrumColor;
+      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = _spectrumColor; }
       for (let i = 0; i < data.length; i++) {
         const amp = (data[i] / 255) * (sH / 2);
         const y = sY + sH/2 - amp;
@@ -1749,8 +1764,8 @@ const CanvasRenderer = (() => {
       ctx.stroke();
       // Wave 2 (bawah): warna 2
       ctx.beginPath();
-      ctx.strokeStyle = spectrumColor2;
-      if (spectrumGlow) ctx.shadowColor = spectrumColor2;
+      ctx.strokeStyle = _spectrumColor2;
+      if (spectrumGlow) ctx.shadowColor = _spectrumColor2;
       for (let i = 0; i < data.length; i++) {
         const amp = (data[i] / 255) * (sH / 2);
         const y = sY + sH/2 + amp;
@@ -1766,7 +1781,7 @@ const CanvasRenderer = (() => {
       const gap = Math.max(1, blockH * 0.2);
       ctx.fillStyle = specGradV;
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 6; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 6; ctx.shadowColor = _spectrumColor; }
       
       for (let i = 0; i < barCount; i++) {
         const val = data[i] / 255;
@@ -1784,7 +1799,7 @@ const CanvasRenderer = (() => {
       ctx.strokeStyle = specGradV;
       ctx.lineWidth = 2;
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 6; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 6; ctx.shadowColor = _spectrumColor; }
       
       for (let i = 0; i < barCount; i++) {
         const val = data[i] / 255;
@@ -1799,7 +1814,7 @@ const CanvasRenderer = (() => {
       const barW = sW / barCount;
       ctx.fillStyle = specGradV;
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = _spectrumColor; }
       
       for (let i = 0; i < barCount; i++) {
         const val = data[i] / 255;
@@ -1817,7 +1832,7 @@ const CanvasRenderer = (() => {
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = _spectrumColor; }
       
       const bars = Math.min(data.length, 128);
       for (let i = 0; i < bars; i++) {
@@ -1842,7 +1857,7 @@ const CanvasRenderer = (() => {
       
       ctx.fillStyle = specGradV;
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 30; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 30; ctx.shadowColor = _spectrumColor; }
       
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -1856,7 +1871,7 @@ const CanvasRenderer = (() => {
       ctx.strokeStyle = specGradH;
       ctx.lineWidth = 3;
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 14; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 14; ctx.shadowColor = _spectrumColor; }
       
       const sliceW = sW / data.length;
       let prevX = sX, prevY = sY + sH - ((data[0] / 255) * sH);
@@ -1890,7 +1905,7 @@ const CanvasRenderer = (() => {
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 20; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 20; ctx.shadowColor = _spectrumColor; }
       
       ctx.beginPath();
       for (let i = 0; i < points * 2; i++) {
@@ -1910,7 +1925,7 @@ const CanvasRenderer = (() => {
       const barW = sW / barCount;
       ctx.fillStyle = specGradV;
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 8; ctx.shadowColor = _spectrumColor; }
       
       for (let i = 0; i < barCount; i++) {
         const val = data[i] / 255;
@@ -1927,7 +1942,7 @@ const CanvasRenderer = (() => {
       ctx.strokeStyle = specGradH;
       ctx.lineWidth = 3;
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = _spectrumColor; }
       
       const sliceW = sW / barCount;
       let currentX = sX;
@@ -1944,6 +1959,52 @@ const CanvasRenderer = (() => {
         currentX += sliceW;
       }
       ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
+    } else if (spectrumStyle === '3d-blocks') {
+      const barW = sW / barCount;
+      const spacing = barW * 0.2;
+      const actualW = barW - spacing;
+      
+      ctx.globalAlpha = alpha;
+      if (spectrumGlow) { ctx.shadowBlur = 10; ctx.shadowColor = _spectrumColor; }
+      
+      const depth = Math.min(15, actualW * 0.8);
+      
+      for (let i = 0; i < barCount; i++) {
+        const val = data[i] / 255;
+        const bH = val * sH;
+        if (bH < 2) continue;
+        
+        const x = sX + i * barW + spacing/2;
+        const y = sY + sH - bH;
+        
+        // Front face
+        ctx.fillStyle = specGradV;
+        ctx.fillRect(x, y, actualW, bH);
+        
+        // Top face
+        ctx.fillStyle = _spectrumColor2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + depth, y - depth);
+        ctx.lineTo(x + actualW + depth, y - depth);
+        ctx.lineTo(x + actualW, y);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Right face
+        ctx.fillStyle = _spectrumColor;
+        ctx.globalAlpha = alpha * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(x + actualW, y);
+        ctx.lineTo(x + actualW + depth, y - depth);
+        ctx.lineTo(x + actualW + depth, y + bH - depth);
+        ctx.lineTo(x + actualW, y + bH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = alpha;
+      }
       ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
     } else if (['galaxy-dust', 'fireworks', 'comet-storm', 'waterdrop', 'bubbles'].includes(spectrumStyle)) {
@@ -1986,7 +2047,7 @@ const CanvasRenderer = (() => {
       }
 
       ctx.globalAlpha = alpha;
-      if (spectrumGlow) { ctx.shadowBlur = 15; ctx.shadowColor = spectrumColor; }
+      if (spectrumGlow) { ctx.shadowBlur = 15; ctx.shadowColor = _spectrumColor; }
       
       const newParticles = [];
       for (let i = 0; i < particles.length; i++) {
@@ -2002,7 +2063,7 @@ const CanvasRenderer = (() => {
         } else if (spectrumStyle === 'fireworks') {
            p.vy += 0.15; // gravity
            p.life -= 0.015;
-           ctx.fillStyle = spectrumColor;
+           ctx.fillStyle = _spectrumColor;
            ctx.globalAlpha = p.life * alpha;
            ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
         } else if (spectrumStyle === 'comet-storm') {
@@ -2017,13 +2078,13 @@ const CanvasRenderer = (() => {
               if (p.y > sY + sH - p.r) {
                  p.drop = false; p.y = sY + sH - p.r; p.vx = 0; p.vy = 0; p.r = 1; p.life = 1;
               }
-              ctx.fillStyle = spectrumColor2;
+              ctx.fillStyle = _spectrumColor2;
               ctx.globalAlpha = alpha;
               ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
            } else {
               p.r += 2 + bassBeat*3;
               p.life -= 0.02;
-              ctx.strokeStyle = spectrumColor2;
+              ctx.strokeStyle = _spectrumColor2;
               ctx.globalAlpha = p.life * alpha;
               ctx.lineWidth = 2;
               ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.stroke();
@@ -2031,7 +2092,7 @@ const CanvasRenderer = (() => {
         } else if (spectrumStyle === 'bubbles') {
            p.life -= 0.005;
            p.x += Math.sin(p.y * 0.05) * 1.5;
-           ctx.strokeStyle = spectrumColor;
+           ctx.strokeStyle = _spectrumColor;
            ctx.globalAlpha = p.life * alpha;
            ctx.lineWidth = 1.5;
            ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.stroke();
@@ -2076,14 +2137,14 @@ const CanvasRenderer = (() => {
     if (animIn === 'slide-up' && age < 0.4) ty -= (1 - age/0.4) * 40;
     if (animIn === 'slide-left' && age < 0.4) tx -= (1 - age/0.4) * 60;
     if (animIn === 'zoom' && age < 0.4) {
-      // BUG-012 FIX: Simpan ctx.save() dan pastikan di-restore setelah scale
-      // Sebelumnya save() tanpa restore() menyebabkan transform terakumulasi
+      // BUG-M05 FIX: Jangan restore transform sebelum draw.
+      // Scale disimpan untuk diterapkan di ctx.save() utama di bawah.
       ctx.save();
-      const s = 0.5 + (age/0.4)*0.5;
+      const zoomS = 0.5 + (age / 0.4) * 0.5;
       ctx.translate(tx, ty);
-      ctx.scale(s, s);
+      ctx.scale(zoomS, zoomS);
       ctx.translate(-tx, -ty);
-      ctx.restore(); // Restore transform zoom, lanjutkan dengan ctx.save() di bawah
+      // ctx.save()/ctx.restore() luar tetap berjalan — restore di akhir fungsi
     }
 
     ctx.save();
@@ -2117,6 +2178,10 @@ const CanvasRenderer = (() => {
     ctx.fillText(displayText, tx, ty);
     ctx.shadowBlur = 0;
     ctx.restore();
+    // BUG-M05 FIX: Restore transform zoom jika diterapkan
+    if (animIn === 'zoom' && age < 0.4) {
+      ctx.restore();
+    }
   }
 
   // ── OVERLAY ITEMS ─────────────────────────────────────────────
@@ -2144,7 +2209,11 @@ const CanvasRenderer = (() => {
     
     if (currentSubsList.length === 0) return;
     
-    const { style, size, color, strokeColor, transformMode, align, currentTime, offsetX, offsetY } = subPayload;
+    const { style, size, strokeColor, transformMode, align, currentTime, offsetX, offsetY } = subPayload;
+    const _t = subPayload.currentTime || (performance.now() / 1000);
+    const color = subPayload.color === 'rainbow' ? 'hsl(' + Math.floor((_t * 100) % 360) + ', 100%, 60%)' : subPayload.color;
+    const highlightColor = subPayload.highlightColor === 'rainbow' ? 'hsl(' + Math.floor(((_t * 100) + 60) % 360) + ', 100%, 60%)' : subPayload.highlightColor;
+
     const fontSize = size || 36;
     
     // Cari index lirik yang sedang aktif (atau baru saja selesai)
@@ -2786,7 +2855,9 @@ const CanvasRenderer = (() => {
     }
   }
 
-  function drawParticles(W, H) {
+  function drawParticles(W, H, t) {
+    const _t = t || (performance.now() / 1000);
+    let _particleColor = particleConfig.color === 'rainbow' ? 'hsl(' + Math.floor((_t * 100) % 360) + ', 100%, 60%)' : particleConfig.color;
     if (!particlesEnabled || particleSystem.length === 0) return;
     ctx.save();
     
@@ -2806,7 +2877,7 @@ const CanvasRenderer = (() => {
       if (type === 'snow_3d' || type === 'starfield_warp') {
          if (p.z <= 0) p.z = 1;
          const scale = 500 / p.z;
-         drawS = s * scale;
+         drawS = p.size * scale; // BUG-24 FIX: `s` tidak terdefinisi, harusnya p.size
          ctx.translate(p.x * scale, p.y * scale);
       } else {
          ctx.translate(p.x, p.y);
@@ -2824,15 +2895,15 @@ const CanvasRenderer = (() => {
             ctx.lineTo(p.history[j].x, p.history[j].y);
          }
          ctx.lineTo(p.x, p.y);
-         ctx.strokeStyle = particleConfig.color;
+         ctx.strokeStyle = _particleColor;
          ctx.lineWidth = drawS * 0.8;
          ctx.globalAlpha = Math.max(0, p.life * 0.5);
          ctx.stroke();
          ctx.restore();
       }
 
-      ctx.fillStyle = particleConfig.color;
-      ctx.shadowColor = particleConfig.color;
+      ctx.fillStyle = _particleColor;
+      ctx.shadowColor = _particleColor;
 
       switch (type) {
         case 'radial_explosion':
@@ -2929,7 +3000,7 @@ const CanvasRenderer = (() => {
           ctx.beginPath();
           ctx.arc(0, 0, drawS, 0, Math.PI * 2);
           ctx.lineWidth = drawS * 0.4;
-          ctx.strokeStyle = particleConfig.color;
+          ctx.strokeStyle = _particleColor;
           ctx.stroke();
           break;
         }
@@ -3046,10 +3117,12 @@ const CanvasRenderer = (() => {
     setLogo, setLogoEnabled, setLogoConfig, setLogoBeatReactive,
     setTextItems, setOverlays, setCurrentSubtitle,
     setCurrentTime, resetPRNG,
+    getOverlays: () => overlays, // BUG-20 FIX: dipanggil dari app.js tapi tidak diekspor
     get canvas() { return canvas; },
     get ctx() { return ctx; },
     get outputWidth() { return outputWidth; },
     get outputHeight() { return outputHeight; },
+    get playing() { return playing; }, // BUG-L07 FIX: expose playing state untuk encoder
   };
 })();
 

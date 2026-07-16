@@ -177,7 +177,7 @@ const OverlayManager = (() => {
       <div class="asset-item" data-id="${item.id}">
         <div class="asset-item-thumb">${item.type === 'video' ? '🎬' : '🖼️'}</div>
         <div class="asset-item-info">
-          <div class="asset-item-name">${item.name}</div>
+          <div class="asset-item-name">${SR_Utils.escapeHtml(item.name)}</div>
           <div class="asset-item-meta">${item.type} • opacity: ${Math.round(item.opacity*100)}%
             <div style="margin-top:4px; display:flex; gap:4px; align-items:center;">
                <span>⏱:</span>
@@ -188,7 +188,7 @@ const OverlayManager = (() => {
         </div>
         <button class="asset-item-del" data-del="${item.id}">✕</button>
       </div>
-    `).join('');
+    `).join(''); // BUG-L04 FIX: escapeHtml pada nama file
 
     list.querySelectorAll('[data-del]').forEach(btn => {
       btn.addEventListener('click', e => {

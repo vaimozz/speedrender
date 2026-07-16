@@ -186,6 +186,7 @@ const SubtitleEngine = (() => {
         font:     subStyle.font   || 'Inter',
         rotation: subStyle.rotation || 0,
         color:    subStyle.color  || '#FFFFFF',
+        highlightColor: subStyle.highlightColor || '#FFD700',
         strokeColor: subStyle.strokeColor || '#000000',
         transformMode: subStyle.transformMode || 'normal',
         // FIX LIRIK: subStyle pakai 'boxStyle', tapi drawSubtitle expects 'style'
@@ -212,6 +213,7 @@ const SubtitleEngine = (() => {
         font: subStyle.font || 'Inter',
         rotation: subStyle.rotation || 0,
         color: subStyle.color || '#FFFFFF',
+        highlightColor: subStyle.highlightColor || '#FFD700',
         strokeColor: subStyle.strokeColor || '#000000',
         transformMode: subStyle.transformMode || 'normal',
         style: subStyle.boxStyle || subStyle.style || 'shadow',
@@ -247,7 +249,7 @@ const SubtitleEngine = (() => {
     el.innerHTML = subtitles.map((sub, i) => `
       <div class="subtitle-item">
         <div class="subtitle-time">${SR_Utils.formatTimecode(sub.start)}<br>${SR_Utils.formatTimecode(sub.end)}</div>
-        <textarea class="subtitle-text-edit" data-id="${sub.id}" rows="2">${sub.text}</textarea>
+        <textarea class="subtitle-text-edit" data-id="${sub.id}" rows="2">${SR_Utils.escapeHtml(sub.text)}</textarea>
         <button class="asset-item-del" data-del="${sub.id}" style="opacity:1;color:#ef4444">✕</button>
       </div>
     `).join('');

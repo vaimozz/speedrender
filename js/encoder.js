@@ -40,7 +40,7 @@ const Encoder = (() => {
 
     // OPTIMASI: Hentikan preview animation loop selama encoding
     // agar CPU tidak dibagi antara rAF preview dan encoder
-    const wasPreviewPlaying = !!window.CanvasRenderer;
+    const wasPreviewPlaying = !!(window.CanvasRenderer?.playing); // BUG-L07 FIX: cek apakah preview SEDANG bermain
     if (window.CanvasRenderer?.stopPreview) {
       window.CanvasRenderer.stopPreview();
     }
@@ -73,10 +73,13 @@ const Encoder = (() => {
           SR_Utils.appendLog(`[WebCodecs] Mode Memori Aktif (Beresiko crash untuk video panjang)`, 'warn');
         }
 
-        let muxer = new Mp4Muxer.Muxer({
+        // BUG-C02 FIX: Hapus 'let' agar tidak shadow variabel outer muxer
+        // BUG-WEBM FIX: Tentukan codec muxer berdasarkan format output
+        const videoCodecForMuxer = format === 'webm' ? 'vp9' : 'avc';
+        muxer = new Mp4Muxer.Muxer({
           target: target,
           video: {
-            codec: 'avc',
+            codec: videoCodecForMuxer,
             width: width,
             height: height
           },
@@ -179,14 +182,10 @@ const Encoder = (() => {
             lastYieldTime = performance.now();
           }
 
-          // OPTIMASI GC: setiap 300 frame, tunggu encoder kosong
-          // untuk mencegah akumulasi memori yang menyebabkan GC pause besar
+          // OPTIMASI GC: Hapus pause sinkronisasi antrian bersih.
+          // Cukup batasi maksimal antrian 60 di atas.
           if (i > 0 && i % 300 === 0) {
-            // Tunggu encoder selesai memproses semua frame di queue
-            while (encoder.encodeQueueSize > 0) {
-              await yieldToMain();
-            }
-            SR_Utils.appendLog(`[Frame] ${i}/${totalFrames} checkpoint — antrian encoder bersih`, 'frame');
+            SR_Utils.appendLog(`[Frame] ${i}/${totalFrames} checkpoint dilewati`, 'frame');
           }
 
           // OPTIMASI PROGRESS: panggil UI update hanya setiap 30 frame (bukan tiap frame)
@@ -275,8 +274,10 @@ const Encoder = (() => {
             }
             resolve(null); // No blob needed, file is saved directly
           } else {
-            const buffer = muxer.target.buffer;
-            const blob = new Blob([buffer], { type: 'video/mp4' });
+            // BUG-C03 FIX: Gunakan mimeType yang sesuai format output
+            // BUG-BUFFER FIX: 'buffer' tidak terdefinisi — harus muxer.target.buffer
+            const outputMimeType = format === 'webm' ? 'video/webm' : 'video/mp4';
+            const blob = new Blob([muxer.target.buffer], { type: outputMimeType });
 
             isEncoding = false;
             if (wasPreviewPlaying && window.CanvasRenderer?.startPreview) {
@@ -296,6 +297,10 @@ const Encoder = (() => {
 
       } catch(err) {
         isEncoding = false;
+        // BUG-4 FIX: Restart preview jika sebelumnya berjalan
+        if (wasPreviewPlaying && window.CanvasRenderer?.startPreview) {
+          window.CanvasRenderer.startPreview();
+        }
         SR_Utils.appendLog(`[Encoder] Fatal: ${err.message}`, 'error');
         reject(err);
       } finally {
@@ -335,6 +340,10 @@ const Encoder = (() => {
         recorder.onstop = () => {
           const blob = new Blob(chunks, { type: mimeType });
           SR_Utils.appendLog(`[MediaRecorder] Selesai. Ukuran: ${SR_Utils.formatBytes(blob.size)}`, 'success');
+          // BUG-9 FIX: Restart canvas preview setelah MediaRecorder selesai
+          if (window.CanvasRenderer?.startPreview) {
+            window.CanvasRenderer.startPreview();
+          }
           resolve(blob);
         };
         recorder.onerror = err => { reject(err); };
@@ -366,18 +375,13 @@ const Encoder = (() => {
   // Removed custom muxChunksToFile, using mp4-muxer instead.
 
   // ── HELPERS ───────────────────────────────────────────────────
-  // OPTIMASI: Gunakan MessageChannel alih-alih setTimeout(..., 0).
-  // setTimeout memiliki delay minimum 4ms yang menumpuk saat merender ribuan frame,
-  // sedangkan MessageChannel memungkinkan yield instan ke event loop (~0.1ms).
-  const yieldChannel = new MessageChannel();
+  // BUG-10 FIX: Gunakan counter unik agar setiap promise yield tidak saling overwrite handler.
+  // Sebelumnya satu channel dipakai bersama tanpa sinkronisasi — risk race condition.
+  // BUG-FIX: Menggunakan setTimeout untuk memastikan event loop browser
+  // (termasuk I/O WebCodecs dan UI render) benar-benar mendapat giliran,
+  // mencegah deadlock pada encodeQueueSize yang selalu penuh.
   function yieldToMain() {
-    return new Promise(resolve => {
-      yieldChannel.port1.onmessage = () => {
-        yieldChannel.port1.onmessage = null;
-        resolve();
-      };
-      yieldChannel.port2.postMessage(null);
-    });
+    return new Promise(resolve => setTimeout(resolve, 1));
   }
 
   // BUG-004 FIX: Gunakan flag `resolved` agar Promise tidak di-resolve dua kali

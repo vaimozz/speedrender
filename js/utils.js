@@ -6,7 +6,7 @@
 
 // ── FORMAT TIME ───────────────────────────────────────────────
 function formatTime(seconds) {
-  if (!isFinite(seconds)) return '0:00';
+  if (!isFinite(seconds) || seconds < 0) return '0:00'; // BUG-L02 FIX: handle negatif
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, '0')}`;
@@ -101,7 +101,14 @@ function showToast(msg, type = 'info', duration = 3000) {
   const container = document.getElementById('toast-container');
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
-  toast.innerHTML = `<span>${icons[type]}</span><span>${msg}</span>`;
+  // BUG-L08 FIX: Gunakan DOM creation alih-alih innerHTML untuk mencegah XSS
+  const iconSpan = document.createElement('span');
+  iconSpan.textContent = icons[type] || '';
+  const msgSpan = document.createElement('span');
+  msgSpan.textContent = msg;
+  toast.appendChild(iconSpan);
+  toast.appendChild(msgSpan);
+  if (!container) { console.warn('[Toast] #toast-container not found in DOM'); return; }
   container.appendChild(toast);
   setTimeout(() => toast.remove(), duration + 300);
 }
